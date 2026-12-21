@@ -28,8 +28,10 @@ its first slide. Open it, press **F5**, and drag A, B, C or D.
 `powershell -ExecutionPolicy Bypass -File scripts\smoke-test.ps1` does the
 same automatically, runs the show, posts mouse messages to the control to drag
 B from (1.2, 1.4) to (3.0, 0.0), clicks A and nudges it with the arrow keys,
-zooms with `+`, resets with `R`, saves the deck after each step and checks the
-saved storages for the values that should have been persisted. Some machines'
+zooms with `+`, resets with `R`, turns the grid on with `G` and drags A to an
+off-grid place, saves the deck after each step and checks the saved storages
+for the values that should have been persisted (the grid drag must come out
+snapped: 2.5 / 0.5). Some machines'
 group policy blocks running local `.ps1` files even with
 `-ExecutionPolicy Bypass`; in that case run the same commands from the
 PowerShell console or through `-EncodedCommand`. Build with
@@ -53,11 +55,11 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - In a slide show (F5), drag A, B, C or D; the circle, the line and E follow.
 - Click a point and the arrow keys move it (0.1 world units, 0.5 with Shift;
   Tab moves the selection); the selected point is ringed. `+`/`-` zoom, `0`
-  resets the view, `R` resets the construction, `Esc` drops the selection.
-  The keys belong to the control while it has the focus (a click on a point
-  gives it the focus; `R`, `Esc` and an empty click hand it back), and any
-  key the control does not use is passed on to the slide window, so the
-  show's own keys (next slide, Esc to end) still work.
+  resets the view, `R` resets the construction, `G` toggles a 0.5 grid,
+  `Esc` drops the selection. The control's keys reach it through the
+  container's `TranslateAccelerator`, so they work whether or not the control
+  holds the keyboard focus; a key the control does not use is left to the
+  container, so the show's own keys (next slide, Esc to end) still work.
 - The four points are stored in the presentation (`IPersistStorage`), so a
   saved deck reopens with the dragged construction.
 - Outside a slide show, PowerPoint shows the control as a still picture (an EMF
@@ -71,6 +73,10 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - In a slide show the wheel zooms about the cursor and a middle-button drag
   pans; the view is stored in the presentation, so a saved deck reopens with
   it.
+- Grid snapping: press `G` in the show (or set `Snap` from a script) to turn a
+  0.5-unit grid on; a grid is drawn, and every point the user drags or nudges
+  lands on a grid line. `G` again turns it off. `Snap` takes any step from
+  0.05 to 5, and is stored in the presentation too.
 
 ## What does not
 
@@ -111,7 +117,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.9.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.10.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -147,15 +153,24 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   slide show moves A to `-1.3`, and the saved deck's `GeoBoard` stream holds
   that value (`scripts\smoke-test.ps1` prints it). The same script then
   posts `+` twice and `R` and finds `Zoom = 1.44` and `A_X = -1.6` in the
-  decks saved after each step.
+  decks saved after each step. It then presses `0`, clicks A, presses `G` and
+  drags A to (2.33, 0.42): the saved `GeoBoard` stream holds (2.5, 0.5) — the
+  nearest grid point — which is also what the smoke-test's own scan for
+  `2.5` and `0.5` in the saved file reports.
+- The grid's `G` key is consumed through the container's `TranslateAccelerator`
+  path even after `R` has handed the keyboard focus back to the slide window;
+  posted `WM_KEYDOWN` messages alone did not reach the control then (the
+  trace log showed no `WM_KEYDOWN` for `G` until the control had the focus
+  again).
 - Focus in a slide show (read with `GetGUIThreadInfo`): the parent slide
   window has the focus before any click; a click on A gives it to the control,
   `R` and an empty click give it back, and a click on A again takes it again.
 - In Normal view, single and double clicks do not call `DoVerb`; in a slide
   show PowerPoint calls `DoVerb(-5)` and creates the control window.
-- `tools\selftest.exe`: 56 checks, 0 failed — direct interface, `IDispatch`
-  name lookup/invoke, a refused `NaN` write, and the `Change` event for a put
-  and for `Reset` through the connection point.
+- `tools\selftest.exe`: 72 checks, 0 failed — direct interface, `IDispatch`
+  name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
+  persistence, the EMF), `TranslateAccelerator`, and the `Change` event for a
+  put and for `Reset` through the connection point.
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
   `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
 - `LoadRegTypeLib` for the LIBID resolves the control's own type library for

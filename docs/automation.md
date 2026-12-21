@@ -23,6 +23,7 @@ values derived from them are read-only.
 | `ViewCenterX`, `ViewCenterY` | 12, 13 | double | get/put | world point at the centre of the view |
 | `Zoom` | 14 | double | get/put | zoom, 1 = the default box; refused outside [0.25, 8] |
 | `ResetView` | 101 | method | call | restore the default view |
+| `Snap` | 15 | double | get/put | grid step, 0 = off; a value in [0.05, 5] is accepted, the grid is drawn and drags/nudges land on it |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -31,6 +32,13 @@ A slide-show user can also pan with a middle-button drag (which moves
 changes `Zoom`); the view is stored in the presentation (stream
 `GeoBoardView`) so a saved deck reopens with it, and a deck saved by an older
 build opens with the default view.
+
+`Snap` is the grid step (in world units); 0 means no grid. A write is refused
+(`E_INVALIDARG` through the interface, `DISP_E_BADPARAMCOUNT` through
+`IDispatch`) for a non-finite value, a negative value, or a value outside
+[0.05, 5], and the old value stays. It is stored after the view in the
+`GeoBoardView` stream, so a deck saved by an older build opens with snapping
+off.
 
 Writing a coordinate moves that point and updates everything derived from it.
 A write or `Reset` that changes something raises the event below and marks the
@@ -59,7 +67,8 @@ rather than deleted under the caller that still holds it.
 
 - `"point"` — a coordinate was set from automation,
 - `"reset"` — `Reset` was called,
-- `"view"` — the view was changed by automation, the wheel or a pan,
+- `"view"` — the view or the grid was changed by automation, the wheel, a pan
+  or the `G` key,
 - `"drag"` — a drag in a slide show ended.
 
 The event source is reachable through `IConnectionPointContainer`; the
@@ -83,6 +92,7 @@ $b.B_X = 2.5      # moves B, raises Change("point")
 $b.E_X; $b.Radius # derived values follow
 $b.Reset()        # raises Change("reset")
 $b.Zoom = 2       # raises Change("view")
+$b.Snap = 0.5     # a 0.5 grid: drawn, and drags/nudges snap to it
 $b.ResetView()    # raises Change("view")
 ```
 
@@ -115,8 +125,13 @@ from an older build), the connection point (advise, a refused second sink,
 sink, unadvise, both connection enumerators), `IPersistStorage` (`IsDirty`,
 a `Save(NULL)` that clears it) and `IDataObject` (`QueryGetData`,
 `EnumFormatEtc` with its `Reset`/`Clone`, `GetCanonicalFormatEtc`, and the
-EMF changing with the zoom). It prints one line per check (56 checks) and
-exits non-zero if any failed.
+EMF changing with the zoom). The grid is checked too: `Snap` reads 0, takes
+0.5, refuses 0.01, 6, NaN and -1, turns off again with 0, survives a
+save/load round-trip, and a 24-byte view stream from an older build loads
+with snapping off; the EMF differs with the grid on and off;
+`TranslateAccelerator` takes `+` and `G` and leaves an arrow key with no
+selection, an unknown key and key-up messages to the host. It prints one
+line per check (72 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib

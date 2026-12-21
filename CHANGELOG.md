@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.0 — 2026-12-21
+
+- Grid snapping: `Snap` (DISPID 15, get/put, double) is the grid step in world
+  units, 0 = off. A write takes any finite value in [0.05, 5] and refuses
+  anything else; the grid is drawn behind the construction, and a drag or an
+  arrow-key nudge lands on a grid line. The arrow step becomes one grid step
+  (two with Shift) while the grid is on. `G` in a slide show toggles a 0.5
+  grid. `Snap` is stored as the fourth double of the `GeoBoardView` stream
+  (a 24-byte stream from an older build loads with snapping off).
+- Keyboard: the key handling moved into one `key_command`, called by both
+  `WM_KEYDOWN` and `IOleInPlaceActiveObject::TranslateAccelerator`
+  (`S_OK` for a key the control acts on, `S_FALSE` to leave it to the
+  container). The control's keys now work whether or not the control holds
+  the keyboard focus; `give_focus` is removed. Finding 26 in
+  [`docs/audit.md`](docs/audit.md).
+- `tools\selftest.cpp` now has 72 checks: `Snap` defaults, refusals,
+  persistence and the EMF, a 24-byte view stream, and `TranslateAccelerator`.
+- `scripts\smoke-test.ps1` presses `0`, clicks A, presses `G` and drags A to
+  an off-grid place; the saved deck must hold the snapped (2.5, 0.5).
+
 ## 0.9.0 — 2026-12-21
 
 - The DLL's version resource (`src/geo_ctl.rc`) now follows this changelog

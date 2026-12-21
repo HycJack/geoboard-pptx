@@ -35,7 +35,7 @@ enum {
     DISPID_A_X = 1, DISPID_A_Y, DISPID_B_X, DISPID_B_Y,
     DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
-    DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM,
+    DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP,
     DISPID_RESET = 100, DISPID_RESET_VIEW
 };
 
@@ -88,6 +88,19 @@ struct ViewState {
 static const double kViewW = 11.6, kViewH = 8.6;
 static const double kViewDefaultCx = 0.0, kViewDefaultCy = -0.7, kViewDefaultZoom = 1.0;
 static const double kZoomMin = 0.25, kZoomMax = 8.0;
+// Grid snapping: 0 is off, otherwise the step in world units. kSnapToggle is
+// the grid the G key turns on.
+static const double kSnapMin = 0.05, kSnapMax = 5.0, kSnapToggle = 0.5;
+
+// A coordinate rounded to the nearest multiple of a step; the step is a
+// constant of the control, so floor/ceil here are not on the world origin.
+static double snap_coord(double v, double step) {
+    if (step <= 0) return v;
+    return floor(v / step + 0.5) * step;
+}
+static bool snap_usable(double v) {
+    return _finite(v) && (v == 0.0 || (v >= kSnapMin && v <= kSnapMax));
+}
 
 struct View {
     double x0, y0, x1, y1;   // world box shown
@@ -156,11 +169,28 @@ static bool clip_line(double ax, double ay, double bx, double by,
     return true;
 }
 
-static void draw_board(const Board &b, const ViewState &vs, int sel, HDC dc, int w, int h) {
+static void draw_board(const Board &b, const ViewState &vs, int sel, double snap, HDC dc, int w, int h) {
     View v = make_view(w, h, vs);
     RECT all = { 0, 0, w, h };
     FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
     SetBkMode(dc, TRANSPARENT);
+
+    // grid: light lines every snap units when snapping is on
+    if (snap > 0) {
+        HPEN gpen = CreatePen(PS_SOLID, 1, RGB(229, 232, 238));
+        HGDIOBJ gold = SelectObject(dc, gpen);
+        double nx = (v.x1 - v.x0) / snap, ny = (v.y1 - v.y0) / snap;
+        if (nx <= 400) {
+            double x = ceil(v.x0 / snap) * snap;
+            for (; x <= v.x1 + 1e-9; x += snap) stroke_line(dc, v, x, v.y0, x, v.y1);
+        }
+        if (ny <= 400) {
+            double y = ceil(v.y0 / snap) * snap;
+            for (; y <= v.y1 + 1e-9; y += snap) stroke_line(dc, v, v.x0, y, v.x1, y);
+        }
+        SelectObject(dc, gold);
+        DeleteObject(gpen);
+    }
 
     // axes
     HPEN axis = CreatePen(PS_SOLID, 1, RGB(210, 214, 220));
@@ -270,6 +300,8 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_Zoom(double *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE put_Zoom(double value) = 0;
     virtual HRESULT STDMETHODCALLTYPE ResetView(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Snap(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_Snap(double value) = 0;
 };
 
 class GeoCtl;
@@ -560,6 +592,7 @@ class GeoCtl : public IOleObject,
             return id == DISPID_E_X ? e.x : e.y;
         }
         if (id == DISPID_RADIUS) return circle_radius(m_board);
+        if (id == DISPID_SNAP) return m_snap;
         return 0.0;
     }
     // Change the view; false when the value is not usable (not finite, or a
@@ -577,6 +610,15 @@ class GeoCtl : public IOleObject,
         } else {
             return false;
         }
+        changed_view();
+        return true;
+    }
+    // Grid step from automation: 0 turns snapping off, a value in
+    // [kSnapMin, kSnapMax] rounds dragged and nudged points to it.
+    bool set_snap_value(double v) {
+        if (!snap_usable(v)) return false;
+        if (v == m_snap) return true;
+        m_snap = v;
         changed_view();
         return true;
     }
@@ -615,6 +657,8 @@ class GeoCtl : public IOleObject,
         if (m_sel < 0 || m_sel > 3) return false;
         p[m_sel]->x += dx;
         p[m_sel]->y += dy;
+        p[m_sel]->x = snap_coord(p[m_sel]->x, m_snap);
+        p[m_sel]->y = snap_coord(p[m_sel]->y, m_snap);
         m_dirty = TRUE;
         Invalidate();
         notify_view_change();
@@ -637,6 +681,66 @@ class GeoCtl : public IOleObject,
         Invalidate();
         notify_view_change();
         fire_change("reset");
+    }
+    // The keys the control itself acts on: arrows (with a selected point),
+    // Tab (a selection), +/-, 0, R, G, Esc (a selection). True when the key was
+    // used, false when it belongs to the host.
+    bool key_command(WPARAM vk) {
+        // With a grid on, an arrow press moves the selected point by one grid
+        // step (two with Shift) so it lands on the next grid line; otherwise
+        // the free step is 0.1 units and 0.5 with Shift.
+        bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        double step = m_snap > 0 ? m_snap * (shift ? 2 : 1) : (shift ? 0.5 : 0.1);
+        switch (vk) {
+        case VK_LEFT:
+        case VK_RIGHT:
+        case VK_UP:
+        case VK_DOWN:
+            if (m_sel < 0) return false;
+            nudge_sel(vk == VK_LEFT ? -step : vk == VK_RIGHT ? step : 0,
+                      vk == VK_UP ? step : vk == VK_DOWN ? -step : 0);
+            return true;
+        case VK_TAB:
+            m_sel = shift ? (m_sel <= 0 ? 3 : m_sel - 1) : (m_sel + 1) % 4;
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return true;
+        // View and reset from the keyboard, so a slide show needs no mouse.
+        case VK_OEM_PLUS:
+        case VK_ADD: {
+            int cw = 560, ch = 360;
+            client_size(&cw, &ch);
+            zoom_about(cw, ch, cw / 2, ch / 2, m_view.zoom * 1.2);
+            return true;
+        }
+        case VK_OEM_MINUS:
+        case VK_SUBTRACT: {
+            int cw = 560, ch = 360;
+            client_size(&cw, &ch);
+            zoom_about(cw, ch, cw / 2, ch / 2, m_view.zoom / 1.2);
+            return true;
+        }
+        case '0':
+            reset_view();
+            return true;
+        case 'R':
+            reset_board();
+            m_sel = -1;
+            release_focus();
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return true;
+        // G turns the 0.5 grid on and off, so a show can be presented without
+        // scripting: drags and the arrow keys then land on grid lines.
+        case 'G':
+            set_snap_value(m_snap > 0 ? 0.0 : kSnapToggle);
+            return true;
+        case VK_ESCAPE:
+            if (m_sel < 0) return false;
+            m_sel = -1;
+            release_focus();
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return true;
+        }
+        return false;
     }
     STDMETHODIMP GetTypeInfoCount(UINT *count) {
         note("GetTypeInfoCount");
@@ -684,7 +788,7 @@ class GeoCtl : public IOleObject,
         if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
             bool point = id >= DISPID_A_X && id <= DISPID_D_Y;
             bool view = id >= DISPID_VIEW_CX && id <= DISPID_ZOOM;
-            if (!point && !view) return DISP_E_MEMBERNOTFOUND;
+            if (!point && !view && id != DISPID_SNAP) return DISP_E_MEMBERNOTFOUND;
             if (!dp || dp->cArgs < 1 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
             VARIANT val;
             VariantInit(&val);
@@ -695,12 +799,14 @@ class GeoCtl : public IOleObject,
             if (!_finite(v)) return DISP_E_BADPARAMCOUNT;
             if (point) {
                 set_coord_value((int)id, v);
+            } else if (id == DISPID_SNAP) {
+                if (!set_snap_value(v)) return DISP_E_BADPARAMCOUNT;
             } else if (!set_view_value((int)id, v)) {
                 return DISP_E_BADPARAMCOUNT;
             }
             return S_OK;
         }
-        if (id >= DISPID_A_X && id <= DISPID_ZOOM) {
+        if ((id >= DISPID_A_X && id <= DISPID_ZOOM) || id == DISPID_SNAP) {
             if (result) {
                 VariantInit(result);
                 result->vt = VT_R8;
@@ -721,6 +827,7 @@ class GeoCtl : public IOleObject,
         // A coordinate from automation is checked like a loaded one: NaN or
         // infinite would be drawn and dragged as garbage.
         if (!_finite(value)) return DISP_E_BADPARAMCOUNT;
+        if (id == DISPID_SNAP) return set_snap_value(value) ? S_OK : DISP_E_BADPARAMCOUNT;
         set_coord_value(id, value);
         return S_OK;
     }
@@ -761,6 +868,8 @@ class GeoCtl : public IOleObject,
         reset_view();
         return S_OK;
     }
+    STDMETHODIMP get_Snap(double *v) { return get_value(DISPID_SNAP, v); }
+    STDMETHODIMP put_Snap(double v) { return set_snap_value(v) ? S_OK : E_INVALIDARG; }
 
     // IProvideClassInfo2: hosts that expose a control to automation ask for
     // the coclass type info (FindConnectionPoint / OLEFormat.Object use it).
@@ -851,13 +960,14 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP ReactivateAndUndo() { return E_NOTIMPL; }
 
-    // IOleInPlaceActiveObject: a key that reached the control through the
-    // container's message loop means the keyboard is aimed at the control
-    // again, so it takes the focus back (and the keys work from then on).
+    // IOleInPlaceActiveObject: the container's message loop sends a key here
+    // before its own window sees it, so the control's keys work whether or not
+    // the control itself holds the focus. A key the control does not use is
+    // left to the host (next slide, Esc to end the show).
     STDMETHODIMP TranslateAccelerator(LPMSG msg) {
-        if (msg && (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN ||
-                    msg->message == WM_CHAR || msg->message == WM_SYSCHAR))
-            give_focus();
+        if (!msg) return S_FALSE;
+        if ((msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) && key_command(msg->wParam))
+            return S_OK;
         return S_FALSE;
     }
     STDMETHODIMP OnFrameWindowActivate(BOOL) { return S_OK; }
@@ -934,14 +1044,20 @@ class GeoCtl : public IOleObject,
         m_view.cx = kViewDefaultCx;
         m_view.cy = kViewDefaultCy;
         m_view.zoom = kViewDefaultZoom;
+        m_snap = 0.0;
         st = NULL;
         if (SUCCEEDED(storage->OpenStream(L"GeoBoardView", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) && st) {
-            double v[3] = { 0, 0, 0 };
+            // {cx, cy, zoom} since the view stream exists; a fourth double
+            // (the snap step) was added later, so a 24-byte stream is read
+            // with snapping off.
+            double v[4] = { 0, 0, 0, 0 };
             ULONG read = 0;
-            if (SUCCEEDED(st->Read(v, sizeof v, &read)) && read == sizeof v &&
+            if (SUCCEEDED(st->Read(v, sizeof v, &read)) &&
+                (read == 3 * sizeof(double) || read == sizeof v) &&
                 _finite(v[0]) && _finite(v[1]) && _finite(v[2]) &&
                 v[2] >= kZoomMin && v[2] <= kZoomMax) {
                 m_view.cx = v[0]; m_view.cy = v[1]; m_view.zoom = v[2];
+                if (read == sizeof v && snap_usable(v[3])) m_snap = v[3];
             }
             st->Release();
         }
@@ -965,7 +1081,7 @@ class GeoCtl : public IOleObject,
         st->Release();
         IStream *vs = NULL;
         if (SUCCEEDED(storage->CreateStream(L"GeoBoardView", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &vs)) && vs) {
-            double v[3] = { m_view.cx, m_view.cy, m_view.zoom };
+            double v[4] = { m_view.cx, m_view.cy, m_view.zoom, m_snap };
             vs->Write(v, sizeof v, NULL);
             vs->Commit(STGC_DEFAULT);
             vs->Release();
@@ -979,13 +1095,13 @@ class GeoCtl : public IOleObject,
     // IDataObject: PowerPoint renders the control on a slide from the
     // presentation data (EMF / metafile picture) it asks for here; refusing
     // showed the red-X placeholder.
-    static HENHMETAFILE render_emf(const Board &b, const ViewState &vs, int w, int h) {
+    static HENHMETAFILE render_emf(const Board &b, const ViewState &vs, double snap, int w, int h) {
         HDC ref = GetDC(NULL);
         // rclFrame is in 0.01 mm units; the pixels are at 96 dpi.
         RECT rc = { 0, 0, w * 2540 / 96, h * 2540 / 96 };
         HDC dc = CreateEnhMetaFileA(ref, NULL, &rc, "GeoBoard\0\0");
         if (!dc) { ReleaseDC(NULL, ref); return NULL; }
-        draw_board(b, vs, -1, dc, w, h);
+        draw_board(b, vs, -1, snap, dc, w, h);
         HENHMETAFILE emf = CloseEnhMetaFile(dc);
         ReleaseDC(NULL, ref);
         return emf;
@@ -1012,7 +1128,7 @@ class GeoCtl : public IOleObject,
         int w, h;
         pixel_size(&w, &h);
         if (fmt->cfFormat == CF_ENHMETAFILE && (fmt->tymed & TYMED_ENHMF)) {
-            HENHMETAFILE emf = render_emf(m_board, m_view, w, h);
+            HENHMETAFILE emf = render_emf(m_board, m_view, m_snap, w, h);
             if (!emf) return E_FAIL;
             stg->tymed = TYMED_ENHMF;
             stg->hEnhMetaFile = emf;
@@ -1020,7 +1136,7 @@ class GeoCtl : public IOleObject,
             return S_OK;
         }
         if (fmt->cfFormat == CF_METAFILEPICT && (fmt->tymed & TYMED_MFPICT)) {
-            HENHMETAFILE emf = render_emf(m_board, m_view, w, h);
+            HENHMETAFILE emf = render_emf(m_board, m_view, m_snap, w, h);
             if (!emf) return E_FAIL;
             HDC ref = GetDC(NULL);
             HMETAFILE hmf = NULL;
@@ -1158,12 +1274,6 @@ class GeoCtl : public IOleObject,
         HWND parent = m_hwnd ? GetParent(m_hwnd) : NULL;
         if (parent) PostMessageA(parent, msg, wp, lp);
     }
-    // The slide window takes the focus back after a mouse activation; a key
-    // that reaches the control through the container's accelerator loop means
-    // the user is now driving the control, so it takes the focus again.
-    void give_focus() {
-        if (m_hwnd && GetFocus() != m_hwnd) SetFocus(m_hwnd);
-    }
 
     void client_size(int *w, int *h) const {
         RECT rc;
@@ -1199,7 +1309,7 @@ class GeoCtl : public IOleObject,
         HDC mem = CreateCompatibleDC(target);
         HBITMAP bmp = CreateCompatibleBitmap(target, w, h);
         HGDIOBJ old = SelectObject(mem, bmp);
-        draw_board(m_board, m_view, m_sel, mem, w, h);
+        draw_board(m_board, m_view, m_sel, m_snap, mem, w, h);
         BitBlt(target, rc->left, rc->top, w, h, mem, 0, 0, SRCCOPY);
         SelectObject(mem, old);
         DeleteObject(bmp);
@@ -1220,6 +1330,7 @@ class GeoCtl : public IOleObject,
     SIZEL m_extent;
     Board m_board;
     ViewState m_view = { kViewDefaultCx, kViewDefaultCy, kViewDefaultZoom };
+    double m_snap = 0.0;    // grid step, 0 = off
     int m_drag = -1;
     int m_sel = -1;         // point picked by a click; the arrow keys move it
     int m_pan = 0;          // middle-button pan in progress
@@ -1579,6 +1690,8 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         View v = make_view(cw, ch, m_view);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
         Pt p = view_to_world(v, x, y);
+        p.x = snap_coord(p.x, m_snap);
+        p.y = snap_coord(p.y, m_snap);
         switch (m_drag) {
         case 0: m_board.A = p; break;
         case 1: m_board.B = p; break;
@@ -1631,52 +1744,12 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GETDLGCODE:
         return m_sel >= 0 ? (DLGC_WANTARROWS | DLGC_WANTTAB) : 0;
     case WM_KEYDOWN: {
-        double step = (GetKeyState(VK_SHIFT) & 0x8000) ? 0.5 : 0.1;
-        switch (wp) {
-        case VK_LEFT:
-        case VK_RIGHT:
-        case VK_UP:
-        case VK_DOWN:
-            if (m_sel < 0) { pass_key(msg, wp, lp); return 0; }
-            nudge_sel(wp == VK_LEFT ? -step : wp == VK_RIGHT ? step : 0,
-                      wp == VK_UP ? step : wp == VK_DOWN ? -step : 0);
-            return 0;
-        case VK_TAB:
-            m_sel = (GetKeyState(VK_SHIFT) & 0x8000) ? (m_sel <= 0 ? 3 : m_sel - 1)
-                                                     : (m_sel + 1) % 4;
-            InvalidateRect(m_hwnd, NULL, FALSE);
-            return 0;
-        // View and reset from the keyboard, so a slide show needs no mouse.
-        case VK_OEM_PLUS:
-        case VK_ADD: {
-            int cw = 560, ch = 360;
-            client_size(&cw, &ch);
-            zoom_about(cw, ch, cw / 2, ch / 2, m_view.zoom * 1.2);
-            return 0;
+        {
+            char kbuf[48];
+            sprintf(kbuf, "WM_KEYDOWN vk=0x%X snap=%.3f sel=%d", (unsigned)wp, m_snap, m_sel);
+            note(kbuf);
         }
-        case VK_OEM_MINUS:
-        case VK_SUBTRACT: {
-            int cw = 560, ch = 360;
-            client_size(&cw, &ch);
-            zoom_about(cw, ch, cw / 2, ch / 2, m_view.zoom / 1.2);
-            return 0;
-        }
-        case '0':
-            reset_view();
-            return 0;
-        case 'R':
-            reset_board();
-            m_sel = -1;
-            release_focus();
-            InvalidateRect(m_hwnd, NULL, FALSE);
-            return 0;
-        case VK_ESCAPE:
-            if (m_sel < 0) { pass_key(msg, wp, lp); return 0; }
-            m_sel = -1;
-            release_focus();
-            InvalidateRect(m_hwnd, NULL, FALSE);
-            return 0;
-        }
+        if (key_command(wp)) return 0;
         pass_key(msg, wp, lp);
         return 0;
     }

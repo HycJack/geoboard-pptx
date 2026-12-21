@@ -12,7 +12,11 @@
 //      storage loads with the default view), and the EMF the control hands to
 //      the slide changes with the view;
 //   5. IDataObject says what formats it serves: QueryGetData,
-//      EnumFormatEtc (with Skip/Reset/Clone) and GetCanonicalFormatEtc.
+//      EnumFormatEtc (with Skip/Reset/Clone) and GetCanonicalFormatEtc;
+//   6. the grid: Snap reads 0, takes a step in [0.05, 5], refuses anything
+//      else, survives a save/load round trip (a 24-byte view stream from an
+//      older build loads with snapping off), changes the EMF, and
+//      TranslateAccelerator takes the control's keys and leaves the rest.
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
 //   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
@@ -66,6 +70,8 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_Zoom(double *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE put_Zoom(double v) = 0;
     virtual HRESULT STDMETHODCALLTYPE ResetView(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Snap(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_Snap(double v) = 0;
 };
 
 static int g_checks, g_failed;
@@ -244,6 +250,33 @@ int main(void) {
         check(SUCCEEDED(disp->Invoke(101, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &zempty, NULL, NULL, NULL)) &&
               SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 1.0),
               "Invoke DISPATCH_METHOD 101 resets the view");
+
+        // Snap through IDispatch: name, put, get, and an out-of-range put
+        // refused with DISP_E_BADPARAMCOUNT.
+        LPOLESTR sname = (LPOLESTR)L"Snap";
+        DISPID sid = 0;
+        check(SUCCEEDED(disp->GetIDsOfNames(IID_NULL, &sname, 1, LOCALE_USER_DEFAULT, &sid)) && sid == 15,
+              "GetIDsOfNames(Snap) gives dispid 15");
+        VARIANT sarg;
+        VariantInit(&sarg);
+        sarg.vt = VT_R8;
+        sarg.dblVal = 0.5;
+        DISPPARAMS sparams = { &sarg, NULL, 1, 0 };
+        hr = disp->Invoke(15, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &sparams, NULL, NULL, NULL);
+        VARIANT sres;
+        VariantInit(&sres);
+        check(SUCCEEDED(hr) &&
+              SUCCEEDED(disp->Invoke(15, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &zempty, &sres, NULL, NULL)) &&
+              sres.vt == VT_R8 && approx(sres.dblVal, 0.5),
+              "Invoke puts and gets Snap");
+        VariantClear(&sres);
+        sarg.dblVal = 9.0;
+        double snap_id = -1;
+        check(disp->Invoke(15, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &sparams, NULL, NULL, NULL) ==
+                  DISP_E_BADPARAMCOUNT &&
+              SUCCEEDED(board->get_Snap(&snap_id)) && approx(snap_id, 0.5),
+              "Invoke Snap = 9 is refused and leaves 0.5");
+        board->put_Snap(0.0);
         disp->Release();
     }
 
@@ -333,6 +366,55 @@ int main(void) {
     sink->Release();
     board->ResetView();
 
+    // Grid snapping: off by default, a step in [0.05, 5] accepted, anything
+    // else refused, and the value survives a save/load round trip.
+    double snap = -1;
+    check(SUCCEEDED(board->get_Snap(&snap)) && approx(snap, 0.0), "Snap reads 0 by default");
+    check(SUCCEEDED(board->put_Snap(0.5)) && SUCCEEDED(board->get_Snap(&snap)) && approx(snap, 0.5),
+          "Snap = 0.5 is accepted");
+    check(FAILED(board->put_Snap(0.01)) && FAILED(board->put_Snap(6.0)) &&
+          FAILED(board->put_Snap(sqrt(-1.0))) && FAILED(board->put_Snap(-1.0)) &&
+          SUCCEEDED(board->get_Snap(&snap)) && approx(snap, 0.5),
+          "Snap 0.01, 6, NaN and -1 are refused and leave 0.5");
+    check(SUCCEEDED(board->put_Snap(0.0)) && SUCCEEDED(board->get_Snap(&snap)) && approx(snap, 0.0),
+          "Snap = 0 turns snapping off");
+
+    // TranslateAccelerator: the container hands the control each key it is
+    // about to process. The control's own keys are consumed, the rest left
+    // to the host. With no window the zoom runs about the default client.
+    {
+        IOleInPlaceActiveObject *ipa = NULL;
+        hr = board->QueryInterface(IID_IOleInPlaceActiveObject, (void **)&ipa);
+        check(SUCCEEDED(hr) && ipa != NULL, "IOleInPlaceActiveObject is available");
+        if (ipa) {
+            MSG m;
+            ZeroMemory(&m, sizeof m);
+            m.message = WM_KEYDOWN;
+            board->ResetView();
+            m.wParam = VK_OEM_PLUS;
+            HRESULT hplus = ipa->TranslateAccelerator(&m);
+            double zacc = 0;
+            check(hplus == S_OK && SUCCEEDED(board->get_Zoom(&zacc)) && approx(zacc, 1.2),
+                  "TranslateAccelerator handles + (S_OK, zoom 1.2)");
+            m.wParam = 'G';
+            HRESULT hg = ipa->TranslateAccelerator(&m);
+            double sg = 0;
+            check(hg == S_OK && SUCCEEDED(board->get_Snap(&sg)) && approx(sg, 0.5),
+                  "TranslateAccelerator handles G (S_OK, snap 0.5)");
+            m.wParam = 'G';
+            ipa->TranslateAccelerator(&m);
+            m.wParam = VK_LEFT;          // no selection: the host gets it
+            check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator leaves an arrow key with no selection to the host");
+            m.wParam = 'X';
+            check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator leaves an unknown key to the host");
+            m.message = WM_KEYUP;
+            m.wParam = '0';
+            check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator ignores key-up messages");
+            board->ResetView();
+            ipa->Release();
+        }
+    }
+
     // IPersistStorage: the NULL-storage save is allowed and clears the dirty
     // flag (the container does that before closing).
     IPersistStorage *ps = NULL;
@@ -353,16 +435,20 @@ int main(void) {
             board->put_Zoom(2.0);
             board->put_ViewCenterX(1.25);
             board->put_ViewCenterY(-0.25);
+            board->put_Snap(0.5);
             check(SUCCEEDED(ps->Save(stg, TRUE)), "Save writes the board into the storage");
             board->Reset();
             board->ResetView();
-            double lb = 0, lz = 0, lx = 0, ly = 0;
+            board->put_Snap(0.0);
+            double lb = 0, lz = 0, lx = 0, ly = 0, ls = -1;
             check(SUCCEEDED(ps->Load(stg)) &&
                   SUCCEEDED(board->get_B_X(&lb)) && approx(lb, 2.25) &&
                   SUCCEEDED(board->get_Zoom(&lz)) && approx(lz, 2.0) &&
                   SUCCEEDED(board->get_ViewCenterX(&lx)) && approx(lx, 1.25) &&
                   SUCCEEDED(board->get_ViewCenterY(&ly)) && approx(ly, -0.25),
                   "Load restores the points and the view");
+            check(SUCCEEDED(board->get_Snap(&ls)) && approx(ls, 0.5), "Load restores the snap step");
+            board->put_Snap(0.0);
             stg->Release();
         }
 
@@ -386,6 +472,35 @@ int main(void) {
                   "a points-only storage loads and leaves the default view");
             old->Release();
         }
+
+        // A storage with a 24-byte view stream (a deck saved before the snap
+        // step existed): the view loads and snapping stays off.
+        IStorage *prev = NULL;
+        prev = scratch_storage();
+        if (prev) {
+            IStream *pack = NULL;
+            double pts[8] = { -1.0, -0.5, 0.5, 1.0, 1.5, -1.0, 0.0, 2.0 };
+            double view[3] = { 0.5, -0.2, 2.0 };
+            if (SUCCEEDED(prev->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(pts, sizeof pts, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            pack = NULL;
+            if (SUCCEEDED(prev->CreateStream(L"GeoBoardView", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(view, sizeof view, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            board->put_Snap(0.5);
+            double vz = 0, vx = 0, lsn = -1;
+            check(SUCCEEDED(ps->Load(prev)) &&
+                  SUCCEEDED(board->get_Zoom(&vz)) && approx(vz, 2.0) &&
+                  SUCCEEDED(board->get_ViewCenterX(&vx)) && approx(vx, 0.5) &&
+                  SUCCEEDED(board->get_Snap(&lsn)) && approx(lsn, 0.0),
+                  "a 24-byte view stream loads the view with snapping off");
+            prev->Release();
+        }
         ps->Release();
     }
 
@@ -406,6 +521,18 @@ int main(void) {
         if (b1) free(b1);
         if (b2) free(b2);
         board->ResetView();
+        // The grid is part of the picture the slide holds: with snapping on
+        // the EMF differs from the same view with snapping off.
+        UINT n3 = 0, n4 = 0;
+        board->put_Snap(0.0);
+        BYTE *b3 = emf_bits(data, &fe, &n3);
+        board->put_Snap(0.5);
+        BYTE *b4 = emf_bits(data, &fe, &n4);
+        check(b3 && b4 && n3 > 0 && n4 > 0 && (n3 != n4 || memcmp(b3, b4, n3) != 0),
+              "the EMF differs with the grid on and off");
+        board->put_Snap(0.0);
+        if (b3) free(b3);
+        if (b4) free(b4);
         data->Release();
     }
 

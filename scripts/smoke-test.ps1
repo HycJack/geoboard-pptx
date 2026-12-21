@@ -74,7 +74,7 @@ public static class GeoTest {
         }
         Console.WriteLine("posted {0} x{1}", key, times);
     }
-    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52 }
+    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52, G = 0x47, Zero = 0x30 }
     // world -> client pixel at the default view
     public static void Drag(IntPtr hwnd, double fromX, double fromY, double toX, double toY) {
         RECT rc; GetClientRect(hwnd, out rc);
@@ -141,6 +141,20 @@ try {
     Start-Sleep -Milliseconds 400
     $pres.SaveAs($c)
     Write-Output "saved $c (after R)"
+    # G turns the 0.5 grid on; a drag to an off-grid place then lands on a
+    # grid point (2.33, 0.42 -> 2.5, 0.5). "0" first puts the view back to
+    # the default so the pixel mapping above still holds; the click gives the
+    # control the keyboard focus again (R handed it back to the slide window).
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::Zero, 1)
+    Start-Sleep -Milliseconds 200
+    [GeoTest]::Click($hwnd, -1.6, -0.9)
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::G, 1)
+    Start-Sleep -Milliseconds 250
+    [GeoTest]::Drag($hwnd, -1.6, -0.9, 2.33, 0.42)
+    Start-Sleep -Milliseconds 400
+    $d = Join-Path $root 'board-snap.pptx'
+    $pres.SaveAs($d)
+    Write-Output "saved $d (after G and a drag with the grid on)"
 
     $show.View.Exit()
     Start-Sleep -Milliseconds 800
@@ -164,6 +178,8 @@ try {
     Write-Output "saved A_X = -1.3 after three Right presses: $(Find-Double $a -1.3)"
     Write-Output "saved Zoom = 1.44 after two Plus presses: $(Find-Double $b 1.44)"
     Write-Output "saved A_X = -1.6 after R: $(Find-Double $c -1.6)"
+    Write-Output "saved A_X = 2.5 with the grid on (drag to 2.33): $(Find-Double $d 2.5)"
+    Write-Output "saved A_Y = 0.5 with the grid on (drag to 0.42): $(Find-Double $d 0.5)"
 } finally {
     $app.Quit()
 }

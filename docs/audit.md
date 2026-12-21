@@ -6,7 +6,7 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-25, newest first).
+the file (findings 20-26, newest first).
 
 ## Fixed
 
@@ -214,6 +214,43 @@ failure there makes the container report the save as failed while closing.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
 
+## Fixed (grid round)
+
+### 26. The keyboard worked only while the control held the focus
+
+Finding 24 made `TranslateAccelerator` take the focus back when a key reached
+the control through the container's message loop, and left the actual key
+handling in `WM_KEYDOWN`. The new `G` key exposed the gap: after `R` hands the
+focus back to the slide window (`release_focus`), a posted key never arrived —
+the trace log showed no `WM_KEYDOWN` for `G` at all, and a saved deck after
+`G` and a drag still had snapping off (the drag stored 2.33 / 0.41 instead of
+grid points). In other words, every key but the one that sets the grid worked
+only after the user clicked a point first, which is exactly the order a
+presenter does not use.
+
+- Fix: the key handling moved into `key_command(vk)` and both paths call it:
+  `WM_KEYDOWN` on the control's own window and
+  `IOleInPlaceActiveObject::TranslateAccelerator`, which returns `S_OK` for a
+  key the control acts on and `S_FALSE` otherwise. The container calls
+  `TranslateAccelerator` before its own window sees the key, so the show's keys
+  work whether or not the control holds the focus, and a key the control does
+  not use (no selection, an unknown key, Esc with nothing selected) still
+  reaches the slide. `give_focus` is gone: taking the focus is no longer what
+  makes the keys work. `key_command` is also the natural place for the
+  snap-aware arrow step: with a grid on, an arrow moves the selection by one
+  grid step (two with Shift), and the moved point is snapped.
+- Checked: `selftest.exe` now has `TranslateAccelerator` checks — `+` gives
+  `S_OK` and `Zoom = 1.2`, `G` gives `S_OK` and `Snap = 0.5`, an arrow key with
+  no selection and an unknown key give `S_FALSE`, a key-up gives `S_FALSE` —
+  and the total is `72 checks, 0 failed`. `scripts\smoke-test.ps1` presses `0`
+  (view back to the default), clicks A, presses `G`, drags A to (2.33, 0.42)
+  and the saved `GeoBoard` stream holds (2.5, 0.5); the script's own scan
+  reports `saved A_X = 2.5 with the grid on (drag to 2.33): True` and
+  `saved A_Y = 0.5 with the grid on (drag to 0.42): True`. Before the fix the
+  same two lines reported `False` and the stream held 2.331 / 0.4125. The
+  trace log during the failing run had `drag start idx=0` with no `WM_KEYDOWN`
+  after the `R` key, which is the evidence for the diagnosis.
+
 ## Fixed (version round)
 
 ### 25. The resource file claimed version 1.0.0.0
@@ -260,6 +297,10 @@ end) would stop working after a look at the board.
   `focus=control` after a click on A, `focus=parent` after `R` and after an
   empty click, `focus=control` after clicking A again. A captured frame
   shows the orange selection ring on A.
+- Later revision (finding 26): the key handling itself moved into
+  `TranslateAccelerator` through a shared `key_command`, so keys no longer
+  depend on the focus at all and `give_focus` was removed; `release_focus`,
+  `pass_key` and `WM_GETDLGCODE` stay as described.
 
 ## Fixed (data-object round)
 

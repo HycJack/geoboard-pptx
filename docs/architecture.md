@@ -21,7 +21,11 @@ The view (`make_view`) maps a fixed world box (`x` in [-5.8, 5.8], `y` in
 0.92 margin. Rendering (`draw_board`) goes straight to a `HDC`: GDI shapes,
 stock brushes, a Segoe UI label font. It is used for three things: the screen
 (`WM_PAINT` through an off-screen bitmap), `IViewObject2::Draw`, and the EMF
-PowerPoint asks for.
+PowerPoint asks for. `draw_board` also takes the grid step `snap`: when it is
+non-zero a light grid at that step is drawn behind the construction (at most
+400 lines per axis, so a tiny step or a deep zoom cannot flood the drawing).
+Every caller passes `m_snap`, so the screen, the metafile and the slide
+picture agree.
 
 ## The COM contract Office actually uses
 
@@ -102,10 +106,13 @@ seen here with a renamed CLSID and is fixed by writing the locale keys.
 
 `IPersistStorage::Save` writes the four points as raw `Pt[4]` into the stream
 `GeoBoard` of the control's storage inside the `.pptx`, and the view
-(`cx`, `cy`, `zoom` as three doubles) into `GeoBoardView`; `Load` reads both
-back. The view stream is optional: a deck written by an older build has only
-`GeoBoard`, loads its points and gets the default view. A non-finite value or
-a zoom outside `[0.25, 8]` in either stream is ignored, not trusted.
+(`cx`, `cy`, `zoom` and the grid step `snap` as four doubles) into
+`GeoBoardView`; `Load` reads both back. The view stream is optional: a deck
+written by an older build has only `GeoBoard`, loads its points and gets the
+default view. A 24-byte view stream (three doubles, written before the grid
+existed) loads its view with the grid off. A non-finite value, a zoom outside
+`[0.25, 8]` or a grid step `snap_usable` rejects (negative, finite but below
+0.05 or above 5) in either stream is ignored, not trusted.
 `InitNew` starts the default construction and view the first time.
 
 ## The view
@@ -126,27 +133,35 @@ The control window receives `WM_LBUTTONDOWN` / `WM_MOUSEMOVE` /
 position. While dragging, the point follows the cursor in world coordinates
 (the same mapping `make_view` uses); `WM_LBUTTONUP` ends the drag, marks the
 control dirty and tells the client through `IAdviseSink::OnViewChange` and
-`IOleClientSite::SaveObject`, so the slide keeps the new state.
+`IOleClientSite::SaveObject`, so the slide keeps the new state. With a grid
+on (`m_snap > 0`) the dragged point is rounded to the nearest grid line on
+every mouse move (`snap_coord`: `floor(v/step + 0.5) * step`), so the
+selection marker never shows a half-grid position.
 
 A click (or `WM_KEYDOWN` with Tab and Shift-Tab) selects a point into `m_sel`;
 `draw_board` rings the selection in the window only (the EMF passes `-1`).
 `WM_KEYDOWN` with an arrow moves the selected point by 0.1 world units (0.5
-with Shift held), dirties the control and raises `Change("point")` the same
-way an automation put does. `WM_GETDLGCODE` returns `DLGC_WANTARROWS |
+with Shift held) — one grid step (two with Shift) while the grid is on — and
+also snaps the result, dirties the control and raises `Change("point")` the
+same way an automation put does. `WM_GETDLGCODE` returns `DLGC_WANTARROWS |
 DLGC_WANTTAB` only while a selection exists, so the dialog manager keeps its
 hands off them then and lets them go otherwise. `+`/`-` zoom about the centre
 of the client area through `zoom_about`, `0` calls `reset_view()`, `R` calls
-`reset_board()` and clears the selection, `Esc` clears the selection.
+`reset_board()` and clears the selection, `G` turns a 0.5 grid on and off,
+`Esc` clears the selection.
 
 Focus: a click on a point gives the control the focus (`SetFocus`); a click
 away from the points, `R` and `Esc` (with a selection) hand it back to the
 parent through `release_focus()`. A key the control does not use is reposted
 to the parent (`pass_key`), so the slide window still gets the show's keys.
-`IOleInPlaceActiveObject::TranslateAccelerator` calls `give_focus()` when it
-sees a keyboard message: reaching the control through the container's message
-loop means the keyboard is aimed at the control again. Without that, the
-container kept the focus after the first mouse activation and a posted key
-never arrived (PowerPoint's behaviour; verified with `GetGUIThreadInfo`).
+`IOleInPlaceActiveObject::TranslateAccelerator` sends the message to the same
+key handler (`key_command`) the window uses: a key the control acts on is
+consumed (`S_OK`) whether or not the control holds the focus, so the show's
+keys work after a click that handed the focus back; a key it does not use
+answers `S_FALSE` and the container handles it (next slide, Esc to end). That
+is the path a container's message loop takes before its own window sees a
+key, and it is the one that works when the container keeps the focus (verified
+with `GetGUIThreadInfo` and with the smoke test's `G` key after `R`).
 
 ## Files
 

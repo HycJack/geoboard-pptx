@@ -49,6 +49,12 @@ library GeoBoardLib
         [propget, id(14), helpstring("zoom, 1 = the default box")] HRESULT Zoom([out, retval] double *value);
         [propput, id(14)] HRESULT Zoom([in] double value);
         [id(101), helpstring("Restore the default view")] HRESULT ResetView(void);
+        // Grid snapping: 0 is off; a value in [0.05, 5] rounds every point the
+        // user moves (drag or arrow keys) to the nearest multiple of it and
+        // draws a grid. Declared after ResetView so the existing vtable slots
+        // keep their order.
+        [propget, id(15), helpstring("grid step for dragging and the arrow keys, 0 = off")] HRESULT Snap([out, retval] double *value);
+        [propput, id(15)] HRESULT Snap([in] double value);
     };
 
     [
