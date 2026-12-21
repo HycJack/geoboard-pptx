@@ -96,7 +96,11 @@ interface has to follow the IDL order exactly, because a caller using the
 vtable from the type library indexes straight into it; the class
 (`GeoCtl`) implements the get/put pairs as ordinary virtual methods and the
 four `IDispatch` methods dispatch by DISPID onto the same helpers
-(`coord_value`, `set_coord_value`, `reset_board`).
+(`coord_value`, `set_coord_value`, `reset_board`). Methods that take
+arguments (`SetPoint(index, x, y)`, DISPID 104) read them from
+`DISPPARAMS::rgvarg` in reverse order and run through one helper
+(`set_point`), which validates everything before writing, pushes one undo
+snapshot and raises one `Change("point")`.
 
 `GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through
 `LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to

@@ -27,6 +27,7 @@ values derived from them are read-only.
 | `CanUndo` | 16 | VARIANT_BOOL | get | true while there is a change to undo |
 | `Undo` | 102 | method | call | undo the last change; `S_FALSE` (DISP_ID 102 through `IDispatch` returns `S_FALSE`) when the stack is empty |
 | `FitView` | 103 | method | call | centre and zoom the view so the circle and the four points (and E, while the line meets the circle) all fit, with a tenth to spare; one undo step, no-op when the view already frames it |
+| `SetPoint` | 104 | method | call | move one free point (0 = A, 1 = B, 2 = C, 3 = D) to (x, y) in one call: one undo step and one `Change("point")`; a bad index, a non-finite or out-of-range coordinate is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with nothing moved, and a move to the point's own place is a no-op |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -134,6 +135,7 @@ $b.Snap = 0.5     # a 0.5 grid: drawn, and drags/nudges snap to it
 $b.ResetView()    # raises Change("view")
 $b.CanUndo        # true
 $b.Undo()         # back to Zoom = 2, raises Change("undo")
+$b.SetPoint(1, 2.5, -1.5)  # B to (2.5, -1.5): one undo step, one event
 ```
 
 In VBA the same interface is available from the type library (Tools >
@@ -195,8 +197,13 @@ another aspect with `DV_E_DVASPECT`; `Ctrl`+arrows pan the view through
 A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
 magnitude above 1e6 (which would overflow the radius); through `IDispatch`
 the same refusal is `DISP_E_BADPARAMCOUNT`; a view centre past 1e6 is refused
-the same way and a view stream past it loads the default view. It
-prints one line per check (179 checks) and exits non-zero if any failed.
+the same way and a view stream past it loads the default view. `SetPoint`
+(id 104) is checked both as a method and through `IDispatch` (its arguments
+arrive reversed): both coordinates move in one call, one `Undo` takes the move
+back, it leaves no second undo step, a bad index or a coordinate above 1e6 is
+refused with nothing moved, a move to the point's own place saves nothing, and
+too few arguments answer `DISP_E_BADPARAMCOUNT`. It
+prints one line per check (187 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

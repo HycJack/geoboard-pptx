@@ -36,7 +36,7 @@ enum {
     DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
     DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP, DISPID_CAN_UNDO,
-    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW
+    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW, DISPID_SET_POINT
 };
 
 static const char *kProgID = "GeoBoard.Control";
@@ -338,6 +338,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_CanUndo(VARIANT_BOOL *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetPoint(long index, double x, double y) = 0;
 };
 
 class GeoCtl;
@@ -1025,6 +1026,27 @@ class GeoCtl : public IOleObject,
         notify_view_change();
         fire_change("point");
     }
+    // Move one free point (0 = A .. 3 = D) to (x, y) as one change: one undo
+    // step and one Change("point") event, where two property puts leave two of
+    // each and can leave a half-moved point when the second value is refused.
+    // Returns false for an index outside 0..3 or a coordinate the board cannot
+    // keep finite; both values are checked before anything is written.
+    bool set_point(int index, double x, double y) {
+        if (index < 0 || index > 3) return false;
+        if (!coord_usable(x) || !coord_usable(y)) return false;
+        Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
+        Pt next;
+        next.x = x;
+        next.y = y;
+        if (same_point(*p[index], next)) return true;   // nothing changed: no undo, no event
+        push_undo();
+        *p[index] = next;
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("point");
+        return true;
+    }
     void reset_board() {
         if (same_board(m_board, Board())) return;
         push_undo();
@@ -1174,6 +1196,27 @@ class GeoCtl : public IOleObject,
                 if (result) VariantInit(result);
                 return S_OK;
             }
+            if (id == DISPID_SET_POINT) {
+                // SetPoint(index, x, y): IDispatch hands the arguments in
+                // reverse order, so rgvarg[2] is the index, [1] x and [0] y.
+                if (!dp || dp->cArgs < 3 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
+                VARIANT vi, vx, vy;
+                VariantInit(&vi);
+                VariantInit(&vx);
+                VariantInit(&vy);
+                HRESULT h1 = VariantChangeType(&vi, &dp->rgvarg[2], 0, VT_I4);
+                HRESULT h2 = h1 == S_OK ? VariantChangeType(&vx, &dp->rgvarg[1], 0, VT_R8) : h1;
+                HRESULT h3 = h2 == S_OK ? VariantChangeType(&vy, &dp->rgvarg[0], 0, VT_R8) : h2;
+                bool ok = false;
+                if (h3 == S_OK) ok = set_point((int)vi.lVal, vx.dblVal, vy.dblVal);
+                VariantClear(&vi);
+                VariantClear(&vx);
+                VariantClear(&vy);
+                if (h3 != S_OK) return DISP_E_BADPARAMCOUNT;
+                if (!ok) return DISP_E_BADPARAMCOUNT;
+                if (result) VariantInit(result);
+                return S_OK;
+            }
         }
         if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
             bool point = id >= DISPID_A_X && id <= DISPID_D_Y;
@@ -1282,6 +1325,9 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP FitView(void) {
         fit_view();
         return S_OK;
+    }
+    STDMETHODIMP SetPoint(long index, double x, double y) {
+        return set_point((int)index, x, y) ? S_OK : E_INVALIDARG;
     }
 
     // IProvideClassInfo2: hosts that expose a control to automation ask for

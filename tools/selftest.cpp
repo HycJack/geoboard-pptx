@@ -94,6 +94,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_CanUndo(VARIANT_BOOL *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetPoint(long index, double x, double y) = 0;
 };
 
 static int g_checks, g_failed;
@@ -596,7 +597,64 @@ int main(void) {
         check(SUCCEEDED(disp->Invoke(103, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &zempty, NULL, NULL, NULL)) &&
               SUCCEEDED(board->get_Zoom(&fitz)) && approx(fitz, 0.98890562335),
               "Invoke FitView (103) frames the construction like the method call");
+        // SetPoint (104): one call moves a free point in both coordinates, one
+        // undo step, and a bad index or an unusable coordinate is refused with
+        // nothing moved.
         board->ResetView();
+        while (board->Undo() == S_OK) {}
+        board->Reset();
+        while (board->Undo() == S_OK) {}
+        {
+            LPOLESTR spname = (LPOLESTR)L"SetPoint";
+            DISPID spid = 0;
+            hr = disp->GetIDsOfNames(IID_NULL, &spname, 1, LOCALE_USER_DEFAULT, &spid);
+            check(SUCCEEDED(hr) && spid == 104, "GetIDsOfNames(SetPoint) gives dispid 104");
+            double bx = 0, by = 0, ax = 0, ay = 0;
+            check(board->SetPoint(1, 2.5, -1.5) == S_OK &&
+                  SUCCEEDED(board->get_B_X(&bx)) && SUCCEEDED(board->get_B_Y(&by)) &&
+                  approx(bx, 2.5) && approx(by, -1.5),
+                  "SetPoint moves B in one call, both coordinates");
+            VARIANT_BOOL can = VARIANT_FALSE;
+            board->get_CanUndo(&can);
+            check(can == VARIANT_TRUE && board->Undo() == S_OK &&
+                  SUCCEEDED(board->get_B_X(&bx)) && SUCCEEDED(board->get_B_Y(&by)) &&
+                  approx(bx, 1.2) && approx(by, 1.4),
+                  "one Undo restores both coordinates (the move was one step)");
+            check(board->Undo() == S_FALSE, "SetPoint left no second undo step");
+            board->get_A_X(&ax);
+            board->get_A_Y(&ay);
+            check(board->SetPoint(4, 1.0, 1.0) == E_INVALIDARG &&
+                  board->SetPoint(-1, 1.0, 1.0) == E_INVALIDARG &&
+                  board->SetPoint(0, 1e9, 0.0) == E_INVALIDARG &&
+                  board->SetPoint(0, 0.0, 1e9) == E_INVALIDARG &&
+                  SUCCEEDED(board->get_A_X(&ax)) && SUCCEEDED(board->get_A_Y(&ay)) &&
+                  approx(ax, -1.6) && approx(ay, -0.9),
+                  "SetPoint refuses a bad index or a coordinate it cannot keep, and A stays put");
+            // A move to where the point already is is no change at all.
+            while (board->Undo() == S_OK) {}
+            check(board->SetPoint(3, -0.4, 2.6) == S_OK && SUCCEEDED(board->get_CanUndo(&can)) &&
+                  can == VARIANT_FALSE,
+                  "SetPoint to the point's own place is a no-op (no undo step)");
+            // Through IDispatch: SetPoint(index, x, y) -> rgvarg[0] = y,
+            // [1] = x, [2] = index.
+            VARIANT spargs[3];
+            for (int i = 0; i < 3; i++) VariantInit(&spargs[i]);
+            spargs[0].vt = VT_R8; spargs[0].dblVal = 0.5;
+            spargs[1].vt = VT_R8; spargs[1].dblVal = 0.25;
+            spargs[2].vt = VT_I4; spargs[2].lVal = 0;
+            DISPPARAMS spp = { spargs, NULL, 3, 0 };
+            hr = disp->Invoke(104, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &spp, NULL, NULL, NULL);
+            check(SUCCEEDED(hr) && SUCCEEDED(board->get_A_X(&ax)) && SUCCEEDED(board->get_A_Y(&ay)) &&
+                  approx(ax, 0.25) && approx(ay, 0.5),
+                  "Invoke SetPoint (104, index x y) moves the point like the method call");
+            spp.cArgs = 2;
+            check(disp->Invoke(104, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &spp, NULL, NULL, NULL) ==
+                      DISP_E_BADPARAMCOUNT &&
+                  SUCCEEDED(board->get_A_X(&ax)) && approx(ax, 0.25),
+                  "Invoke SetPoint with too few arguments is refused and moves nothing");
+        }
+        board->ResetView();
+        board->Reset();
         IOleObject *fl = NULL;
         if (SUCCEEDED(board->QueryInterface(IID_IOleObject, (void **)&fl)) && fl) {
             fl->DoVerb(OLEIVERB_DISCARDUNDOSTATE, NULL, NULL, 0, NULL, NULL);

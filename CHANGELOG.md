@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.30.0 — 2026-12-22
+
+- New automation method `SetPoint(index, x, y)` (DISPID 104): moves one free
+  point (0 = A, 1 = B, 2 = C, 3 = D) in both coordinates as one change — one
+  undo step and one `Change("point")`, where two property puts leave two of
+  each and can leave a half-moved point when the second value is refused. A
+  bad index, a non-finite coordinate or one above 1e6 is refused
+  (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with nothing
+  moved; a move to the point's own place saves nothing.
+- `tools\selftest.cpp` 179 → 187 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
+
 ## 0.29.0 — 2026-12-22
 
 - A view sink that calls `IViewObject::SetAdvise` from inside `OnViewChange`

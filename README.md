@@ -79,8 +79,10 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - The construction is scriptable: `IGeoBoard` exposes the four points
   read/write, `E_X`, `E_Y`, `Radius` read-only and `Reset()`, plus the view
   (`ViewCenterX`, `ViewCenterY`, `Zoom`, `ResetView()`), and the control
-  raises a `Change(what)` event. See [`docs/automation.md`](docs/automation.md)
-  for the property table, the event and how to reach them.
+  raises a `Change(what)` event. `SetPoint(index, x, y)` moves one free point
+  in both coordinates in one call, with one undo step and one event. See
+  [`docs/automation.md`](docs/automation.md) for the property table, the event
+  and how to reach them.
 - In a slide show the wheel zooms about the cursor and a middle-button drag
   pans; the view is stored in the presentation, so a saved deck reopens with
   it.
@@ -135,7 +137,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.29.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.30.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -213,7 +215,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 179 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 187 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the
@@ -244,7 +246,10 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   listing, `OnSave` on a storage save, `OnClose` on `Close`, connections ended
   at close); plus the modifier rule (Ctrl+0, Ctrl+R, Ctrl+F and Alt+G left to
   the host, Ctrl+Z still undoing) and the re-entrant view advice (a sink that
-  clears or replaces its advice inside `OnViewChange`).
+  clears or replaces its advice inside `OnViewChange`); and `SetPoint` (id 104,
+  both coordinates in one call, one undo step, bad index and out-of-range
+  coordinate refused, a move to the same place a no-op, the `IDispatch`
+  argument order).
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
   `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
 - `LoadRegTypeLib` for the LIBID resolves the control's own type library for

@@ -64,6 +64,11 @@ library GeoBoardLib
         // infinite and is not framed). Declared after Undo so the existing
         // vtable slots keep their order.
         [id(103), helpstring("Centre and zoom the view so the construction fits")] HRESULT FitView(void);
+        // Move one free point in one call: a single undo step and a single
+        // Change("point"), where two property puts leave two of each (and can
+        // leave a half-moved point when the second value is refused). Declared
+        // after FitView so the existing vtable slots keep their order.
+        [id(104), helpstring("Move a free point (0=A, 1=B, 2=C, 3=D) to (x, y) in one step")] HRESULT SetPoint([in] long index, [in] double x, [in] double y);
     };
 
     [
