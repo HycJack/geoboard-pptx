@@ -9,6 +9,35 @@ the scripting round, then each later round added its own block at the top of
 the file (findings 20-86, newest first; feature rounds are titled `Added` and
 carry no finding number).
 
+## Added (view batch round)
+
+### `SetView(cx, cy, zoom)`: the whole view in one call (0.59.0)
+
+The view is three separate properties (`ViewCenterX`, `ViewCenterY`, `Zoom`).
+A script that frames a construction has to make three puts: three undo steps
+and three `Change("view")` events, and a refused third value (a zoom outside
+[0.25, 8], say) leaves the first two already written — a half-set view that
+no single `Undo` takes back. `SetPoint` (0.40) solved the same problem for a
+point's two coordinates.
+
+- Added: `SetView([in] double cx, [in] double cy, [in] double zoom)`, DISPID
+  106, declared after `Redo` in `geo_ctl.idl` so the existing vtable slots
+  keep their order. The values are checked first (`coord_usable` on both
+  coordinates, the zoom in [0.25, 8]) and written together: one undo snapshot,
+  one `Change("view")`. A view already equal to the one asked for is a no-op,
+  like each single put. `E_INVALIDARG` through the interface and
+  `DISP_E_BADPARAMCOUNT` through `IDispatch` for a refused value; `IDispatch`
+  reads the arguments in reverse order like `SetPoint`.
+- Checked: `tools\selftest.cpp` (304 → 313 checks, 0 failed): `GetIDsOfNames`
+  finds `SetView` at 106, `Invoke` sets the centre and zoom in one call, one
+  `Undo` restores the previous view with no second undo step, a zoom of 9 or
+  a centre of 1e9 is refused with the view unchanged, two arguments are
+  `DISP_E_BADPARAMCOUNT` with nothing changed, the view already shown is a
+  no-op, and the vtable call sets and refuses the same way. Against the 0.58.0
+  DLL the four `IDispatch` checks fail (`311 checks, 4 failed` — the method is
+  not in the type library at all, so the name lookup fails and the invoke
+  answers `DISP_E_MEMBERNOTFOUND`). Smoke re-run: twenty-one checks `True`.
+
 ## Fixed (enumeration direction round)
 
 ### 86. `EnumFormatEtc` answered `E_NOTIMPL` for a direction that is not a direction

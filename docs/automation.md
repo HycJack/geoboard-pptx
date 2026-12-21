@@ -31,6 +31,7 @@ values derived from them are read-only.
 | `FitView` | 103 | method | call | centre and zoom the view so the circle and the four points (and E, while the line meets the circle) all fit, with a tenth to spare; one undo step, no-op when the view already frames it |
 | `SetPoint` | 104 | method | call | move one free point (0 = A, 1 = B, 2 = C, 3 = D) to (x, y) in one call: one undo step and one `Change("point")`; a bad index, a non-finite or out-of-range coordinate is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with nothing moved, and a move to the point's own place is a no-op |
 | `HasIntersection` | 17 | VARIANT_BOOL | get | true while line CD meets the circle at A through B, so `E_X`/`E_Y` are numbers rather than `NaN`; read-only |
+| `SetView` | 106 | method | call | set the centre and the zoom in one call: one undo step and one `Change("view")`; a centre past 1e6 or a zoom outside [0.25, 8] is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with the view left as it was, and a view already shown is a no-op |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -49,6 +50,13 @@ the wheel about the cursor (which changes `Zoom`), and `F` (or `FitView`)
 frames the construction again; the view is stored in the
 presentation (stream `GeoBoardView`) so a saved deck reopens with it, and a
 deck saved by an older build opens with the default view.
+
+`SetView(cx, cy, zoom)` sets the whole view in one call (DISPID 106): the
+centre and the zoom are checked first and then written together, so one
+`Undo` takes the whole view back and one `Change("view")` is raised, where
+three property puts would leave three of each and could leave a half-set view
+when the third value is refused. A view that is already the one asked for is a
+no-op, like each single property put.
 
 `Snap` is the grid step (in world units); 0 means no grid. A write is refused
 (`E_INVALIDARG` through the interface, `DISP_E_BADPARAMCOUNT` through
@@ -221,12 +229,17 @@ the same way and a view stream past it loads the default view. `SetPoint`
 arrive reversed): both coordinates move in one call, one `Undo` takes the move
 back, it leaves no second undo step, a bad index or a coordinate above 1e6 is
 refused with nothing moved, a move to the point's own place saves nothing, and
-too few arguments answer `DISP_E_BADPARAMCOUNT`. An `Undo` during a drag is
+too few arguments answer `DISP_E_BADPARAMCOUNT`. `SetView` (id 106) is checked
+the same way: the centre and the zoom change in one call through `IDispatch`
+and through the vtable, one `Undo` restores the view it replaced with no second
+step, an unusable zoom or centre is refused with the view left alone, too few
+arguments answer `DISP_E_BADPARAMCOUNT`, and setting the view already shown is
+a no-op (0.59.0). An `Undo` during a drag is
 checked too: it takes the drag back and ends the gesture, so the next mouse
 move moves nothing (finding 62). The metafile picture format is requested and played back, too: it used to hang the caller (finding 69). IViewObject2::GetExtent is checked for the content size and for refusing an aspect it does not draw (finding 70). SetObjectRects is checked for clipping the window to the intersection with the clip rect and dropping the region again (finding 71). HasIntersection (id 17) is checked as TRUE on the default board, FALSE with E_X NaN when line CD misses the circle, TRUE again after the line is moved back, read through IDispatch as VT_BOOL with a put refused. Redo is checked too (0.42.0): an empty redo stack answers S_FALSE, Undo leaves the state it replaced available to Redo, two Redos walk back forward, Undo undoes a Redo, a new change discards the redo history, names 105/18 through IDispatch, and Ctrl+Y redoes while Ctrl+Shift+Z with nothing to redo goes to the host; Undo then Redo raise Change("undo") then Change("redo"). Every enumerator Next is checked for a zero-item fetch answering S_FALSE without advancing (finding 72). EnumFormatEtc is checked to answer E_INVALIDARG for a direction that is neither DATADIR_GET nor DATADIR_SET (finding 86). A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), SetObjects refuses an object that is not a GeoBoard (finding 73), and IDispatch refuses calls with the wrong argument count (finding 74), refuses a riid other than IID_NULL with DISP_E_UNKNOWNINTERFACE (finding 84), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68), SetObjects takes several objects and Apply writes an edited field into all of them (finding 83), and the two read-only labels show the radius and E (or `none` when the line misses the circle) as the control has them (0.53.0). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (304 checks) and exits non-zero if any failed. It
+prints one line per check (313 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 

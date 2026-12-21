@@ -43,7 +43,8 @@ enum {
     DISPID_HAS_INTERSECTION = 17,
     DISPID_CAN_REDO = 18,
     DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW, DISPID_SET_POINT,
-    DISPID_REDO = 105
+    DISPID_REDO = 105,
+    DISPID_SET_VIEW = 106
 };
 
 static const char *kProgID = "GeoBoard.Control";
@@ -387,6 +388,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_HasIntersection(VARIANT_BOOL *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_CanRedo(VARIANT_BOOL *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE Redo(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetView(double cx, double cy, double zoom) = 0;
 };
 
 class GeoCtl;
@@ -928,6 +930,23 @@ class GeoCtl : public IOleObject,
         changed_view();
         return true;
     }
+    // The whole view in one call (SetView, id 106): the centre and the zoom are
+    // checked first and written together, so a refused value leaves the view as
+    // it was, and the change is one undo step and one Change("view") where
+    // three property puts would leave three of each. A view that is already
+    // the one asked for is no change at all (as each single put is).
+    bool set_view(double cx, double cy, double zoom) {
+        if (!coord_usable(cx) || !coord_usable(cy)) return false;
+        if (!(zoom >= kZoomMin && zoom <= kZoomMax)) return false;
+        if (cx == m_view.cx && cy == m_view.cy && zoom == m_view.zoom) return true;
+        cancel_gesture();
+        push_undo();
+        m_view.cx = cx;
+        m_view.cy = cy;
+        m_view.zoom = zoom;
+        changed_view();
+        return true;
+    }
     // Grid step from automation: 0 turns snapping off, a value in
     // [kSnapMin, kSnapMax] rounds dragged and nudged points to it.
     bool set_snap_value(double v) {
@@ -1381,6 +1400,27 @@ class GeoCtl : public IOleObject,
                 if (result) VariantInit(result);
                 return S_OK;
             }
+            if (id == DISPID_SET_VIEW) {
+                // SetView(cx, cy, zoom): IDispatch hands the arguments in
+                // reverse order, so rgvarg[2] is cx, [1] cy and [0] zoom.
+                if (!dp || dp->cArgs != 3 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
+                VARIANT vx, vy, vz;
+                VariantInit(&vx);
+                VariantInit(&vy);
+                VariantInit(&vz);
+                HRESULT h1 = VariantChangeType(&vx, &dp->rgvarg[2], 0, VT_R8);
+                HRESULT h2 = h1 == S_OK ? VariantChangeType(&vy, &dp->rgvarg[1], 0, VT_R8) : h1;
+                HRESULT h3 = h2 == S_OK ? VariantChangeType(&vz, &dp->rgvarg[0], 0, VT_R8) : h2;
+                bool ok = false;
+                if (h3 == S_OK) ok = set_view(vx.dblVal, vy.dblVal, vz.dblVal);
+                VariantClear(&vx);
+                VariantClear(&vy);
+                VariantClear(&vz);
+                if (h3 != S_OK) return DISP_E_BADPARAMCOUNT;
+                if (!ok) return DISP_E_BADPARAMCOUNT;
+                if (result) VariantInit(result);
+                return S_OK;
+            }
         }
         if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
             bool point = id >= DISPID_A_X && id <= DISPID_D_Y;
@@ -1535,6 +1575,12 @@ class GeoCtl : public IOleObject,
         Pt e;
         *v = line_circle(m_board, &e) ? VARIANT_TRUE : VARIANT_FALSE;
         return S_OK;
+    }
+    // The view (centre and zoom) in one call: one undo step and one
+    // Change("view"). A centre past the bound or a zoom outside [0.25, 8] is
+    // E_INVALIDARG with the view left as it was.
+    STDMETHODIMP SetView(double cx, double cy, double zoom) {
+        return set_view(cx, cy, zoom) ? S_OK : E_INVALIDARG;
     }
     // ISpecifyPropertyPages: the control has one page of its own (the points,
     // the view and the grid step), so a property sheet shows those values

@@ -118,6 +118,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_HasIntersection(VARIANT_BOOL *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_CanRedo(VARIANT_BOOL *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE Redo(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetView(double cx, double cy, double zoom) = 0;
 };
 
 static int g_checks, g_failed;
@@ -1192,6 +1193,83 @@ int main(void) {
                       DISP_E_BADPARAMCOUNT &&
                   SUCCEEDED(board->get_A_X(&ax)) && approx(ax, 0.25),
                   "Invoke SetPoint with too few arguments is refused and moves nothing");
+        }
+        // SetView (106): one call sets the view centre and the zoom, so the
+        // whole view is one undo step and one Change("view"), where three
+        // property puts leave three of each (and can leave a half-set view
+        // when the third value is refused). Added in 0.59.0.
+        board->ResetView();
+        while (board->Undo() == S_OK) {}
+        {
+            LPOLESTR svname = (LPOLESTR)L"SetView";
+            DISPID svid = 0;
+            hr = disp->GetIDsOfNames(IID_NULL, &svname, 1, LOCALE_USER_DEFAULT, &svid);
+            check(SUCCEEDED(hr) && svid == 106, "GetIDsOfNames(SetView) gives dispid 106");
+            VARIANT svargs[3];
+            for (int i = 0; i < 3; i++) VariantInit(&svargs[i]);
+            svargs[0].vt = VT_R8; svargs[0].dblVal = 2.0;    // zoom
+            svargs[1].vt = VT_R8; svargs[1].dblVal = -0.7;   // cy
+            svargs[2].vt = VT_R8; svargs[2].dblVal = 1.5;    // cx
+            DISPPARAMS svp = { svargs, NULL, 3, 0 };
+            hr = disp->Invoke(106, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &svp, NULL, NULL, NULL);
+            double vcx = 0, vcy = 0, vz = 0;
+            check(SUCCEEDED(hr) && SUCCEEDED(board->get_ViewCenterX(&vcx)) &&
+                  SUCCEEDED(board->get_ViewCenterY(&vcy)) && SUCCEEDED(board->get_Zoom(&vz)) &&
+                  approx(vcx, 1.5) && approx(vcy, -0.7) && approx(vz, 2.0),
+                  "Invoke SetView (106, cx cy zoom) sets the centre and the zoom in one call");
+            VARIANT_BOOL vcan = VARIANT_FALSE;
+            board->get_CanUndo(&vcan);
+            check(vcan == VARIANT_TRUE && board->Undo() == S_OK &&
+                  SUCCEEDED(board->get_ViewCenterX(&vcx)) && SUCCEEDED(board->get_ViewCenterY(&vcy)) &&
+                  SUCCEEDED(board->get_Zoom(&vz)) && approx(vcx, 0.0) && approx(vcy, -0.7) &&
+                  approx(vz, 1.0) && board->Undo() == S_FALSE,
+                  "SetView is one undo step, and Undo restores the view it replaced");
+            // A refused value leaves the whole view as it was: nothing is
+            // half written.
+            svargs[0].dblVal = 9.0;
+            DISPPARAMS badzoom = { svargs, NULL, 3, 0 };
+            hr = disp->Invoke(106, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &badzoom, NULL, NULL, NULL);
+            check(hr == DISP_E_BADPARAMCOUNT && SUCCEEDED(board->get_ViewCenterX(&vcx)) &&
+                  SUCCEEDED(board->get_Zoom(&vz)) && approx(vcx, 0.0) && approx(vz, 1.0),
+                  "SetView refuses a zoom outside [0.25, 8] and changes nothing");
+            svargs[0].dblVal = 2.0;
+            svargs[2].dblVal = 1e9;
+            DISPPARAMS badcx = { svargs, NULL, 3, 0 };
+            hr = disp->Invoke(106, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &badcx, NULL, NULL, NULL);
+            check(hr == DISP_E_BADPARAMCOUNT && SUCCEEDED(board->get_ViewCenterX(&vcx)) &&
+                  SUCCEEDED(board->get_Zoom(&vz)) && approx(vcx, 0.0) && approx(vz, 1.0),
+                  "SetView refuses a centre past 1e6 and changes nothing");
+            svargs[2].dblVal = 1.5;
+            svp.cArgs = 2;
+            hr = disp->Invoke(106, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &svp, NULL, NULL, NULL);
+            check(hr == DISP_E_BADPARAMCOUNT && SUCCEEDED(board->get_ViewCenterX(&vcx)) &&
+                  approx(vcx, 0.0),
+                  "Invoke SetView with too few arguments is refused and changes nothing");
+            // Setting the view it already has is no change at all.
+            while (board->Undo() == S_OK) {}
+            svp.cArgs = 3;
+            svargs[0].dblVal = 1.0;
+            svargs[1].dblVal = -0.7;
+            svargs[2].dblVal = 0.0;
+            hr = disp->Invoke(106, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &svp, NULL, NULL, NULL);
+            board->get_CanUndo(&vcan);
+            check(SUCCEEDED(hr) && vcan == VARIANT_FALSE,
+                  "SetView to the view already shown is a no-op (no undo step)");
+            // The same method on the dual interface (vtable): the vtable call
+            // and the IDispatch call are one implementation.
+            check(board->SetView(-2.0, 1.0, 0.5) == S_OK &&
+                  SUCCEEDED(board->get_ViewCenterX(&vcx)) && SUCCEEDED(board->get_ViewCenterY(&vcy)) &&
+                  SUCCEEDED(board->get_Zoom(&vz)) && approx(vcx, -2.0) && approx(vcy, 1.0) &&
+                  approx(vz, 0.5),
+                  "SetView on the dual interface sets the centre and the zoom");
+            check(board->SetView(0.0, 0.0, 0.1) == E_INVALIDARG &&
+                  board->SetView(0.0, 1e9, 1.0) == E_INVALIDARG &&
+                  SUCCEEDED(board->get_ViewCenterX(&vcx)) && SUCCEEDED(board->get_Zoom(&vz)) &&
+                  approx(vcx, -2.0) && approx(vz, 0.5),
+                  "SetView refuses an unusable value with E_INVALIDARG and leaves the view alone");
+            board->ResetView();
+            while (board->Undo() == S_OK) {}
+            for (int i = 0; i < 3; i++) VariantClear(&svargs[i]);
         }
         // HasIntersection (17): a read-only flag that says whether E exists,
         // so a script need not compare the NaN of E_X with itself. Added in

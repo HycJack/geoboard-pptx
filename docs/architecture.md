@@ -159,7 +159,11 @@ four `IDispatch` methods dispatch by DISPID onto the same helpers
 arguments (`SetPoint(index, x, y)`, DISPID 104) read them from
 `DISPPARAMS::rgvarg` in reverse order and run through one helper
 (`set_point`), which validates everything before writing, pushes one undo
-snapshot and raises one `Change("point")`.
+snapshot and raises one `Change("point")`. `SetView(cx, cy, zoom)` (DISPID
+106, added in 0.59.0) works the same way through `set_view`: the centre and
+the zoom are validated together and written as one change — one undo step and
+one `Change("view")` — and a view that is already the one asked for is no
+change at all.
 
 `HasIntersection` (DISPID 17, added in 0.41.0) is a read-only computed flag:
 it runs `line_circle` and answers `VARIANT_TRUE`/`VARIANT_FALSE`, so the

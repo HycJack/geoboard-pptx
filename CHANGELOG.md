@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.59.0 — 2026-12-22
+
+- `SetView(cx, cy, zoom)` (DISPID 106) sets the whole view in one call: one
+  undo step and one `Change("view")`, where three property puts left three of
+  each and could leave a half-set view when the last value was refused. A
+  refused value changes nothing; a view already shown is a no-op.
+- `tools\selftest.cpp` 304 → 313 checks, 0 failed (four fail against the 0.58.0
+  DLL: `311 checks, 4 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.58.0 — 2026-12-22
 
 - `EnumFormatEtc` now answers `E_INVALIDARG` for a direction that is neither

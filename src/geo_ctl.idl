@@ -79,6 +79,11 @@ library GeoBoardLib
         // the existing vtable slots keep their order.
         [propget, id(18), helpstring("TRUE when Redo has something to restore")] HRESULT CanRedo([out, retval] VARIANT_BOOL *value);
         [id(105), helpstring("Redo the change Undo took back; S_FALSE when there is nothing to redo")] HRESULT Redo(void);
+        // Set the whole view in one call: the centre and the zoom as one undo
+        // step and one Change("view"), where three property puts leave three of
+        // each. Declared after Redo so the existing vtable slots keep their
+        // order.
+        [id(106), helpstring("Set the view centre (x, y) and zoom in one step")] HRESULT SetView([in] double cx, [in] double cy, [in] double zoom);
     };
 
     [
