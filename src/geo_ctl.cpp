@@ -1312,6 +1312,15 @@ class GeoCtl : public IOleObject,
             sprintf(buf, "Invoke dispid=%ld flags=0x%X", (long)id, (unsigned)flags);
             note(buf);
         }
+        // The flags say what kind of call this is (finding 82): with none of
+        // the four bits there is no call to make, and DISPATCH_PROPERTYPUTREF
+        // is a reference assignment, valid only for a property that takes an
+        // object reference. Every property here is a VT_R8 value, so a putref
+        // names something the object does not have.
+        if (!(flags & (DISPATCH_METHOD | DISPATCH_PROPERTYGET | DISPATCH_PROPERTYPUT |
+                       DISPATCH_PROPERTYPUTREF)))
+            return E_INVALIDARG;
+        if (flags & DISPATCH_PROPERTYPUTREF) return DISP_E_MEMBERNOTFOUND;
         if (flags & DISPATCH_METHOD) {
             // A method called with arguments it does not take is a wrong call
             // and is refused (finding 74): answering S_OK after doing the work
@@ -1391,6 +1400,13 @@ class GeoCtl : public IOleObject,
         }
         // The property gets take no argument either (finding 74).
         if (dp && dp->cArgs != 0) return DISP_E_BADPARAMCOUNT;
+        // DISPATCH_METHOD alone is a method call: the method branch above has
+        // already answered every real method, so whatever is left is a
+        // property called as a method, which no member of that name has
+        // (finding 82). METHOD together with PROPERTYGET is the documented
+        // form for a property and falls through to the get below.
+        if ((flags & DISPATCH_METHOD) && !(flags & DISPATCH_PROPERTYGET))
+            return DISP_E_MEMBERNOTFOUND;
         if (id == DISPID_CAN_UNDO) {
             if (result) {
                 VariantInit(result);

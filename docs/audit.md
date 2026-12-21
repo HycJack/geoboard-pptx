@@ -6,8 +6,40 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-81, newest first; feature rounds are titled `Added` and
+the file (findings 20-82, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (Invoke flags round)
+
+### 82. `IDispatch::Invoke` accepted `wFlags` values that describe no member
+
+`Invoke` looked at the flags only to pick a branch and ignored the rest of
+what they mean: a call with `DISPATCH_PROPERTYPUTREF` was treated exactly like
+`DISPATCH_PROPERTYPUT`, so a reference assignment to a `VT_R8` property wrote
+the number (a putref is only valid for a property that takes an object
+reference); a call with an empty `wFlags` fell through to the property gets
+and returned the value — a call that says nothing about what it wants
+answering as a get; and a property named with `DISPATCH_METHOD` alone ran no
+method and answered `S_OK` with an empty result, where `DISP_E_MEMBERNOTFOUND`
+is what that name has. A probe against the 0.53.0 DLL showed the difference:
+for a put of `2` with flags `0x8` (putref), `0x1` (method) and `0x0` (nothing)
+the control answered `S_OK` and `B_X` read back `2`, while the same calls
+through `ITypeInfo::Invoke` answered `DISP_E_MEMBERNOTFOUND`,
+`DISP_E_MEMBERNOTFOUND` and `E_INVALIDARG`.
+
+- Fix: `Invoke` refuses a `wFlags` with none of the four dispatch bits
+  (`E_INVALIDARG`), refuses `DISPATCH_PROPERTYPUTREF` on every member
+  (`DISP_E_MEMBERNOTFOUND` — no property of this control is an object
+  reference), and refuses a property called with `DISPATCH_METHOD` alone after
+  the method branch has had its run (`DISP_E_MEMBERNOTFOUND`). `METHOD |
+  PROPERTYGET` on a property still reads it, which is the form the
+  documentation allows for a property that also has a method of the same name.
+- Checked: `tools\selftest.cpp` (292 → 296 checks, 0 failed): putref on `B_X`
+  is refused and `B_X` keeps its value, `wFlags` 0 answers `E_INVALIDARG`,
+  `METHOD` alone on a property answers `DISP_E_MEMBERNOTFOUND`, and
+  `METHOD|PROPERTYGET` still returns the property. Against the 0.53.0 DLL all
+  four fail (`296 checks, 4 failed`, every one answered `S_OK`). Smoke re-run:
+  twenty-one checks `True`.
 
 ## Added (derived values round)
 

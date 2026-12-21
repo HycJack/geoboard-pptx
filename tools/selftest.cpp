@@ -934,6 +934,54 @@ int main(void) {
         check(hr == DISP_E_BADPARAMCOUNT && SUCCEEDED(board->get_B_X(&kept)) && approx(kept, 2.5),
               "Invoke B_X = 1e7 is refused with DISP_E_BADPARAMCOUNT and leaves 2.5");
 
+        // Finding 82: the wFlags of IDispatch::Invoke say what kind of call
+        // this is, and the object has to refuse a flag that does not describe
+        // the member. DISPATCH_PROPERTYPUTREF is a reference assignment and is
+        // only valid for a property that takes an object reference; a value
+        // property (VT_R8 here) has no putref. An empty wFlags names no kind of
+        // call at all. A property called with DISPATCH_METHOD alone is a
+        // method call of a name that has no method (the documentation allows
+        // METHOD together with PROPERTYGET for a shared name, and that form
+        // still reads the property).
+        {
+            VARIANT refarg;
+            VariantInit(&refarg);
+            refarg.vt = VT_R8;
+            refarg.dblVal = 7.5;
+            DISPPARAMS refparams = { &refarg, NULL, 1, 0 };
+            double keptRef = 0;
+            HRESULT href = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUTREF,
+                                         &refparams, NULL, NULL, NULL);
+            board->get_B_X(&keptRef);
+            check(href == DISP_E_MEMBERNOTFOUND && approx(keptRef, 2.5),
+                  "Invoke with DISPATCH_PROPERTYPUTREF on a value property is refused and leaves B_X (finding 82)");
+        }
+        {
+            VARIANT res0;
+            VariantInit(&res0);
+            HRESULT h0 = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, 0, &empty, &res0, NULL, NULL);
+            check(h0 == E_INVALIDARG, "Invoke with no wFlags at all is refused with E_INVALIDARG (finding 82)");
+            VariantClear(&res0);
+        }
+        {
+            VARIANT res1;
+            VariantInit(&res1);
+            HRESULT hm = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &empty, &res1,
+                                      NULL, NULL);
+            check(hm == DISP_E_MEMBERNOTFOUND,
+                  "Invoke calls a value property as a method and gets DISP_E_MEMBERNOTFOUND (finding 82)");
+            VariantClear(&res1);
+        }
+        {
+            VARIANT res2;
+            VariantInit(&res2);
+            HRESULT hmg = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT,
+                                       DISPATCH_METHOD | DISPATCH_PROPERTYGET, &empty, &res2, NULL, NULL);
+            check(SUCCEEDED(hmg) && res2.vt == VT_R8 && approx(res2.dblVal, 2.5),
+                  "Invoke a property with METHOD|PROPERTYGET still reads it (finding 82)");
+            VariantClear(&res2);
+        }
+
         // A name that does not exist must fail, not answer.
         LPOLESTR bogus = (LPOLESTR)L"NoSuchProperty";
         DISPID bad = 0;

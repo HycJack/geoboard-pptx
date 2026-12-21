@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.54.0 — 2026-12-22
+
+- `IDispatch::Invoke` now honours what `wFlags` says (finding 82):
+  `DISPATCH_PROPERTYPUTREF` (a reference assignment, valid only for a
+  property that takes an object reference) is refused with
+  `DISP_E_MEMBERNOTFOUND` instead of writing a `VT_R8` property, an empty
+  `wFlags` is refused with `E_INVALIDARG` instead of being answered as a get,
+  and a property called with `DISPATCH_METHOD` alone answers
+  `DISP_E_MEMBERNOTFOUND` (a method of that name does not exist) instead of
+  `S_OK` with an empty result. `METHOD|PROPERTYGET` on a property still reads
+  it, the form the documentation allows for a shared name.
+- `tools\selftest.cpp` 292 → 296 checks, 0 failed (four fail against the
+  0.53.0 DLL: `296 checks, 4 failed`, each had answered `S_OK`). Smoke all
+  twenty-one checks `True`.
+
 ## 0.53.0 — 2026-12-22
 
 - The property page shows two read-only derived values under the fields: the
