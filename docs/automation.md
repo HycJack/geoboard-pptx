@@ -188,7 +188,7 @@ another aspect with `DV_E_DVASPECT`; `Ctrl`+arrows pan the view through
 A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
 magnitude above 1e6 (which would overflow the radius); through `IDispatch`
 the same refusal is `DISP_E_BADPARAMCOUNT`. It
-prints one line per check (129 checks) and exits non-zero if any failed.
+prints one line per check (141 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

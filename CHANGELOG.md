@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.24.0 — 2026-12-22
+
+- `SetClientSite` leaves the in-place state whenever the site is a *different*
+  one (including NULL), not only for NULL: a control re-sited to another
+  container no longer keeps its window, frame and in-place site pointing at the
+  old one (finding 54).
+- The UI-active flag now follows `OnUIActivate` instead of the frame pointer:
+  a container whose `GetWindowContext` returns a null frame is told
+  `OnUIDeactivate` like every other site (finding 55).
+- `tools\selftest.cpp` drives the in-place activation contract through a fake
+  `IOleClientSite`/`IOleInPlaceSite`: 129 → 141 checks, 0 failed;
+  `scripts\smoke-test.ps1` re-run: all eighteen checks `True`.
+
 ## 0.23.0 — 2026-12-22
 
 - `pixel_size` no longer overflows on a huge extent: it works in 64 bits and

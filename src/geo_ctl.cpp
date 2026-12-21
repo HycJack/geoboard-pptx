@@ -489,11 +489,13 @@ class GeoCtl : public IOleObject,
     // IOleObject
     STDMETHODIMP SetClientSite(IOleClientSite *site) {
         note("SetClientSite");
-        // The container detaches us with SetClientSite(NULL); an object that is
-        // in-place active then has to leave the in-place state first, or the
-        // control's window outlives the site and the next call reaches a
-        // freed site (OLE's contract for SetClientSite).
-        if (!site && m_hwnd) InPlaceDeactivate();
+        // A different site means the old one is gone (the container detaches
+        // us with SetClientSite(NULL) or hands us to another container); an
+        // object that is in-place active then has to leave the in-place state
+        // first, or the control's window, its frame and its in-place site all
+        // keep pointing at the old container (finding 54). Setting the same
+        // site again is not a change and must not deactivate.
+        if (m_site != site && m_hwnd) InPlaceDeactivate();
         if (m_site) m_site->Release();
         m_site = site;
         if (m_site) m_site->AddRef();
@@ -1535,12 +1537,15 @@ class GeoCtl : public IOleObject,
         m_rect = pos;
         // OLE's order for becoming UI-active: tell the site (so it knows the
         // object is taking the frame's UI), then hand ourselves to the frame as
-        // its active object. UIDeactivate undoes both.
+        // its active object. UIDeactivate undoes both. The UI-active state is
+        // the site's answer to OnUIActivate, not the frame's: a container that
+        // hands out no frame (GetWindowContext returns a null one) still heard
+        // OnUIActivate and must be told OnUIDeactivate (finding 55), so the
+        // flag follows the call, not m_frame.
         m_inPlaceSite->OnUIActivate();
-        if (m_frame) {
+        m_uiActive = TRUE;
+        if (m_frame)
             m_frame->SetActiveObject(static_cast<IOleInPlaceActiveObject *>(this), L"GeoBoard");
-            m_uiActive = TRUE;
-        }
         ShowWindow(m_hwnd, SW_SHOW);
         Invalidate();
         if (m_restoreFocus) {

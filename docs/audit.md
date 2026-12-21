@@ -6,7 +6,55 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-53, newest first).
+the file (findings 20-55, newest first).
+
+## Fixed (in-place round)
+
+### 55. The site heard OnUIActivate and never OnUIDeactivate when it gave no frame
+
+`ActivateInPlace` called `IOleInPlaceSite::OnUIActivate` unconditionally, then
+set `m_uiActive` only inside `if (m_frame)`. A container whose
+`GetWindowContext` hands out a null frame (allowed: the frame is only needed
+for the control's own menus and toolbars, and this control has none) was told
+the object had taken the UI and then never told it had given it back, because
+`UIDeactivate` does nothing while `m_uiActive` is false. The UI-active state is
+the site's answer to `OnUIActivate`, not a side effect of having a frame.
+
+- Fix: `m_uiActive = TRUE` right after `OnUIActivate`; `SetActiveObject` is
+  still only called when there is a frame. `UIDeactivate` now undoes the
+  notification the site actually got.
+- Checked: `tools\selftest.cpp` — a fake `IOleClientSite`/`IOleInPlaceSite`
+  (`FakeSite`, no frame) counts the calls:
+  `DoVerb(INPLACEACTIVATE) tells the site OnInPlaceActivate then OnUIActivate`,
+  and the SetClientSite/Close checks below count `OnUIDeactivate` back to zero;
+  `141 checks, 0 failed` (was 129).
+
+### 54. SetClientSite only left the in-place state for a NULL site
+
+`SetClientSite` called `InPlaceDeactivate` only when the new site was NULL. A
+container that hands the object to another site — PowerPoint does this when a
+control moves between slides or the object is re-sited — therefore left the
+control in place active with its window parented to the old container's window,
+its frame pointer in the old container and its `m_inPlaceSite` pointing at the
+old site. The next paint or key went into a window the old container owned.
+Setting the *same* site again, which OLE does on reactivation, is not a change
+and must leave the object alone.
+
+- Fix: `if (m_site != site && m_hwnd) InPlaceDeactivate();` — a different site
+  (including NULL) tears the in-place state down first; the same site is a
+  no-op.
+- Checked: the `FakeSite` block in `tools\selftest.cpp` drives the whole
+  in-place contract: activation creates a `GeoBoardControlWindow` child of the
+  site's window; `SetObjectRects` moves and resizes it (`SetObjectRects refuses
+  a null position`); `SetClientSite` with the same site keeps it active;
+  `SetClientSite` with another site leaves the in-place state first (window
+  destroyed, `GetWindow` answers `E_FAIL`, the old site told
+  `OnInPlaceDeactivate` and `OnUIDeactivate`), and the object activates again
+  with the new site; `SetClientSite(NULL)` deactivates first;
+  `DoVerb(OLEIVERB_HIDE)` leaves the in-place state; `InPlaceDeactivate` on an
+  inactive object succeeds; `Close` deactivates and drops the site.
+  `141 checks, 0 failed` (was 129); `scripts\smoke-test.ps1` re-run against
+  this build: all eighteen checks `True`.
 
 ## Fixed (size round)
 

@@ -192,6 +192,67 @@ public:
     DWORD lastAspect;
 };
 
+// A client site plus its in-place site: the selftest drives the in-place
+// activation contract with it (what the control tells the site and in which
+// order, and that a change of site leaves the in-place state first). No frame
+// is handed out: the control copes with m_frame == NULL.
+class FakeSite : public IOleClientSite, public IOleInPlaceSite {
+public:
+    explicit FakeSite(HWND host) : refs(1), host(host), live(0), uiActive(0),
+                                   uiUndoArg(-1), saves(0), canActivate(0) {}
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        *out = NULL;
+        if (riid == IID_IUnknown || riid == IID_IOleClientSite)
+            *out = static_cast<IOleClientSite *>(this);
+        else if (riid == IID_IOleInPlaceSite)
+            *out = static_cast<IOleInPlaceSite *>(this);
+        else if (riid == IID_IOleWindow)
+            *out = static_cast<IOleWindow *>(static_cast<IOleInPlaceSite *>(this));
+        if (*out) { AddRef(); return S_OK; }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return ++refs; }
+    STDMETHODIMP_(ULONG) Release() { ULONG n = --refs; if (n == 0) delete this; return n; }
+    // IOleClientSite
+    STDMETHODIMP SaveObject() { ++saves; return S_OK; }
+    STDMETHODIMP GetMoniker(DWORD, DWORD, IMoniker **m) { if (m) *m = NULL; return E_NOTIMPL; }
+    STDMETHODIMP GetContainer(IOleContainer **c) { if (c) *c = NULL; return E_NOINTERFACE; }
+    STDMETHODIMP ShowObject() { return S_OK; }
+    STDMETHODIMP OnShowWindow(BOOL) { return S_OK; }
+    STDMETHODIMP RequestNewObjectLayout() { return E_NOTIMPL; }
+    // IOleWindow, through IOleInPlaceSite
+    STDMETHODIMP GetWindow(HWND *w) { if (!w) return E_POINTER; *w = host; return S_OK; }
+    STDMETHODIMP ContextSensitiveHelp(BOOL) { return E_NOTIMPL; }
+    // IOleInPlaceSite
+    STDMETHODIMP CanInPlaceActivate() { ++canActivate; return S_OK; }
+    STDMETHODIMP OnInPlaceActivate() { ++live; return S_OK; }
+    STDMETHODIMP OnInPlaceDeactivate() { --live; return S_OK; }
+    STDMETHODIMP GetWindowContext(IOleInPlaceFrame **frame, IOleInPlaceUIWindow **doc,
+                                  LPRECT pos, LPRECT clip, LPOLEINPLACEFRAMEINFO fi) {
+        if (frame) *frame = NULL;
+        if (doc) *doc = NULL;
+        if (pos) { pos->left = 0; pos->top = 0; pos->right = 320; pos->bottom = 200; }
+        if (clip) *clip = *pos;
+        if (fi) fi->cb = sizeof(OLEINPLACEFRAMEINFO);
+        return S_OK;
+    }
+    STDMETHODIMP Scroll(SIZE) { return E_NOTIMPL; }
+    STDMETHODIMP OnScroll(SIZE) { return E_NOTIMPL; }
+    STDMETHODIMP DiscardUndoState() { return S_OK; }
+    STDMETHODIMP DeactivateAndUndo() { return S_OK; }
+    STDMETHODIMP OnPosRectChange(LPCRECT) { return S_OK; }
+    STDMETHODIMP OnUIActivate() { ++uiActive; return S_OK; }
+    STDMETHODIMP OnUIDeactivate(BOOL undo) { --uiActive; uiUndoArg = undo ? 1 : 0; return S_OK; }
+    int refs;
+    HWND host;
+    int live;          // OnInPlaceActivate minus OnInPlaceDeactivate
+    int uiActive;      // OnUIActivate minus OnUIDeactivate
+    int uiUndoArg;     // the fUndo of the last OnUIDeactivate
+    int saves;
+    int canActivate;
+};
+
 int main(void) {
     HRESULT hr = CoInitialize(NULL);
     if (FAILED(hr)) { printf("CoInitialize failed 0x%08lX\n", (unsigned long)hr); return 2; }
@@ -1121,6 +1182,86 @@ int main(void) {
         check(SUCCEEDED(olv->SetClientSite(NULL)) && olv->GetClientSite(NULL) == E_POINTER,
               "SetClientSite(NULL) succeeds and GetClientSite refuses a null out parameter");
         olv->Release();
+    }
+
+    // In-place activation, driven through a fake client site. This is the part
+    // of the OLE contract PowerPoint was otherwise the only witness of: what
+    // the site is told, in what order, and that a change of site leaves the
+    // in-place state first (finding 54; 43, 44 and 48 against the same path).
+    {
+        HWND host = CreateWindowExA(0, "STATIC", "GeoBoardTestHost", WS_POPUP, 0, 0, 640, 480,
+                                    NULL, NULL, NULL, NULL);
+        IOleObject *act = NULL;
+        IOleInPlaceObject *ipo = NULL;
+        hr = board->QueryInterface(IID_IOleObject, (void **)&act);
+        board->QueryInterface(IID_IOleInPlaceObject, (void **)&ipo);
+        if (host && SUCCEEDED(hr) && act && ipo) {
+            FakeSite *site = new FakeSite(host);
+            HWND wnd = NULL;
+            char cls[64] = { 0 };
+            HRESULT h = act->DoVerb(OLEIVERB_INPLACEACTIVATE, NULL, site, 0, NULL, NULL);
+            if (ipo->GetWindow(&wnd) == S_OK && wnd) GetClassNameA(wnd, cls, sizeof cls);
+            check(SUCCEEDED(h) && site->live == 1 && site->uiActive == 1,
+                  "DoVerb(INPLACEACTIVATE) tells the site OnInPlaceActivate then OnUIActivate");
+            check(wnd != NULL && IsWindow(wnd) && GetParent(wnd) == host &&
+                  strcmp(cls, "GeoBoardControlWindow") == 0,
+                  "in-place activation creates the control window under the site's window");
+            IOleClientSite *got = NULL;
+            check(SUCCEEDED(act->GetClientSite(&got)) &&
+                  got == static_cast<IOleClientSite *>(site),
+                  "GetClientSite returns the site the control was activated with");
+            if (got) got->Release();
+            RECT nr = { 10, 20, 310, 220 };
+            RECT cr = { 0, 0, 0, 0 };
+            POINT org = { 0, 0 };
+            HRESULT sr = ipo->SetObjectRects(&nr, &nr);
+            if (wnd) {
+                GetClientRect(wnd, &cr);
+                MapWindowPoints(wnd, host, &org, 1);
+            }
+            check(SUCCEEDED(sr) && cr.right - cr.left == 300 && cr.bottom - cr.top == 200 &&
+                  org.x == 10 && org.y == 20,
+                  "SetObjectRects moves and sizes the control window inside the site's window");
+            check(ipo->SetObjectRects(NULL, NULL) == E_POINTER,
+                  "SetObjectRects refuses a null position");
+            h = act->SetClientSite(site);
+            check(SUCCEEDED(h) && site->live == 1 && site->uiActive == 1 && IsWindow(wnd),
+                  "SetClientSite with the same site leaves the object in place active");
+            FakeSite *site2 = new FakeSite(host);
+            h = act->SetClientSite(site2);
+            HWND after = NULL;
+            HRESULT gw = ipo->GetWindow(&after);
+            check(SUCCEEDED(h) && site->live == 0 && site->uiActive == 0 && site->uiUndoArg == 0 &&
+                  gw == E_FAIL && !IsWindow(wnd) && site2->live == 0,
+                  "SetClientSite with another site leaves the in-place state first (finding 54)");
+            h = act->DoVerb(OLEIVERB_UIACTIVATE, NULL, site2, 0, NULL, NULL);
+            HWND wnd2 = NULL;
+            ipo->GetWindow(&wnd2);
+            check(SUCCEEDED(h) && site2->live == 1 && site2->uiActive == 1 &&
+                  wnd2 != NULL && IsWindow(wnd2) && GetParent(wnd2) == host,
+                  "the object activates again with the new site");
+            h = act->SetClientSite(NULL);
+            check(SUCCEEDED(h) && site2->live == 0 && site2->uiActive == 0 && !IsWindow(wnd2),
+                  "SetClientSite(NULL) deactivates the in-place object before dropping the site");
+            h = act->DoVerb(OLEIVERB_INPLACEACTIVATE, NULL, site2, 0, NULL, NULL);
+            HRESULT hh = act->DoVerb(OLEIVERB_HIDE, NULL, NULL, 0, NULL, NULL);
+            check(SUCCEEDED(h) && SUCCEEDED(hh) && site2->live == 0 && site2->uiActive == 0,
+                  "DoVerb(OLEIVERB_HIDE) leaves the in-place state");
+            HWND none = NULL;
+            check(ipo->InPlaceDeactivate() == S_OK && ipo->GetWindow(&none) == E_FAIL,
+                  "InPlaceDeactivate on an inactive object succeeds and is a no-op");
+            h = act->DoVerb(OLEIVERB_INPLACEACTIVATE, NULL, site2, 0, NULL, NULL);
+            HRESULT hc = act->Close(OLECLOSE_NOSAVE);
+            IOleClientSite *cs = (IOleClientSite *)-1;
+            check(SUCCEEDED(h) && SUCCEEDED(hc) && site2->live == 0 && site2->uiActive == 0 &&
+                  SUCCEEDED(act->GetClientSite(&cs)) && cs == NULL,
+                  "Close deactivates the object and drops the client site");
+            site->Release();
+            site2->Release();
+        }
+        if (ipo) ipo->Release();
+        if (act) act->Release();
+        if (host) DestroyWindow(host);
     }
 
     board->Release();

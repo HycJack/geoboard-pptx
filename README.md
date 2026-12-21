@@ -133,7 +133,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.23.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.24.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -211,7 +211,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 129 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 141 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the
@@ -225,7 +225,12 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   it does not draw refused, `OnViewChange` on a change, `ADVF_PRIMEFIRST`,
   `ADVF_ONLYONCE`); plus `FreezeEvents` suppressing events, `OnMnemonic`
   answering `S_FALSE`, `OLEIVERB_DISCARDUNDOSTATE` clearing the history and
-  `Draw` refusing a null `hdc`/`bounds`.
+  `Draw` refusing a null `hdc`/`bounds`; and the in-place activation contract
+  through a fake client/in-place site (`FakeSite`, no frame): activation
+  creates a `GeoBoardControlWindow` under the site's window, `SetObjectRects`
+  moves and resizes it, a *different* `SetClientSite` leaves the in-place state
+  first, `OLEIVERB_HIDE`, `InPlaceDeactivate` and `Close` deactivate, and the
+  site's `OnUIActivate`/`OnUIDeactivate` are balanced.
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
   `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
 - `LoadRegTypeLib` for the LIBID resolves the control's own type library for
