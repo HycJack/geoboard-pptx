@@ -138,7 +138,8 @@ defaults rather than keeping what the
 control held before (findings 38 and 51). The view stream is optional: a deck
 written by an older build has only `GeoBoard`, loads its points and gets the
 default view. A 24-byte view stream (three doubles, written before the grid
-existed) loads its view with the grid off. A non-finite value, a zoom outside
+existed) loads its view with the grid off. A non-finite value, a view centre
+past 1e6 (`coord_usable`, finding 56), a zoom outside
 `[0.25, 8]` or a grid step `snap_usable` rejects (negative, finite but below
 0.05 or above 5) in either stream is ignored, not trusted.
 `Save` checks `Write` and `Commit` on both streams and answers `E_FAIL` when
