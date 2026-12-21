@@ -6,7 +6,29 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-69, newest first).
+the file (findings 20-70, newest first).
+
+## Fixed (view extent round)
+
+### 70. IViewObject2::GetExtent answered the content size for every aspect
+
+`IViewObject2::GetExtent` returned `m_extent` whatever aspect it was asked
+for. The control has one presentation — the content picture — and `Draw`,
+`GetData` and `QueryGetData` all refuse `DVASPECT_THUMBNAIL` and the other
+aspects with `DV_E_DVASPECT`. A container asking for the icon or thumbnail
+size (the "Change Picture"/icon path in Office) was told S_OK and given the
+content size, so it believed the control could draw that aspect and went on
+to call `Draw` with it.
+
+- Fix: `GetExtent` refuses any aspect but `DVASPECT_CONTENT` with
+  `DV_E_DVASPECT`, as `Draw` and `GetData` do.
+- Checked: `tools\selftest.cpp`, in the `IViewObject2` block (finding 53
+  checks): `IViewObject2::GetExtent returns the content size for
+  DVASPECT_CONTENT`, `IViewObject2::GetExtent refuses an aspect it does not
+  draw` (and leaves the out struct zeroed), `IViewObject2::GetExtent refuses
+  a null size`. The middle one **fails without the fix** (`226 checks, 1
+  failed`); with it `226 checks, 0 failed` (was 223). `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
 
 ## Fixed (metafile picture round)
 

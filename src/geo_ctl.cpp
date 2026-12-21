@@ -1584,9 +1584,13 @@ class GeoCtl : public IOleObject,
         }
         return S_OK;
     }
-    STDMETHODIMP GetExtent(DWORD, LONG, DVTARGETDEVICE *, LPSIZEL size) {
+    STDMETHODIMP GetExtent(DWORD aspect, LONG, DVTARGETDEVICE *, LPSIZEL size) {
         note("GetExtent2");
         if (!size) return E_POINTER;
+        // One presentation, as in Draw and GetData: a container asking for the
+        // icon or thumbnail size must be told the aspect is not there, not
+        // handed the content size as if it could draw it (finding 70).
+        if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
         *size = m_extent;
         return S_OK;
     }

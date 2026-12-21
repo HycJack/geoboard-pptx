@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.0 — 2026-12-22
+
+- `IViewObject2::GetExtent` now refuses any aspect but `DVASPECT_CONTENT`
+  with `DV_E_DVASPECT` (finding 70): it used to return the content size for
+  an icon or thumbnail request, telling the container the control could draw
+  an aspect that `Draw` and `GetData` refuse.
+- `tools\selftest.cpp` 223 → 226 checks, 0 failed (the aspect check fails
+  without the fix); `scripts\smoke-test.ps1` re-run: all twenty-one checks
+  `True`.
+
 ## 0.38.0 — 2026-12-22
 
 - `GetData(CF_METAFILEPICT)` no longer corrupts the heap (finding 69): the

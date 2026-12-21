@@ -1644,6 +1644,19 @@ int main(void) {
             DeleteObject(bmp);
             DeleteDC(mem);
             ReleaseDC(NULL, screen);
+            // IViewObject2::GetExtent: the content size for the aspect the
+            // control draws, and refusal for any other, like Draw and GetData
+            // (finding 70).
+            SIZEL esz = { 0, 0 };
+            HRESULT eh = vo->GetExtent(DVASPECT_CONTENT, -1, NULL, &esz);
+            SIZEL esz2 = { 0, 0 };
+            HRESULT eh2 = vo->GetExtent(DVASPECT_THUMBNAIL, -1, NULL, &esz2);
+            HRESULT eh3 = vo->GetExtent(DVASPECT_CONTENT, -1, NULL, NULL);
+            check(SUCCEEDED(eh) && esz.cx > 0 && esz.cy > 0,
+                  "IViewObject2::GetExtent returns the content size for DVASPECT_CONTENT");
+            check(eh2 == DV_E_DVASPECT && esz2.cx == 0 && esz2.cy == 0,
+                  "IViewObject2::GetExtent refuses an aspect it does not draw");
+            check(eh3 == E_POINTER, "IViewObject2::GetExtent refuses a null size");
             vo->Release();
         }
         check(drew, "Draw into a client DC still paints with a point far outside the view");
