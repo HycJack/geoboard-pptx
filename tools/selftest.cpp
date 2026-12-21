@@ -103,6 +103,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetPoint(long index, double x, double y) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_HasIntersection(VARIANT_BOOL *v) = 0;
 };
 
 static int g_checks, g_failed;
@@ -798,6 +799,49 @@ int main(void) {
                   SUCCEEDED(board->get_A_X(&ax)) && approx(ax, 0.25),
                   "Invoke SetPoint with too few arguments is refused and moves nothing");
         }
+        // HasIntersection (17): a read-only flag that says whether E exists,
+        // so a script need not compare the NaN of E_X with itself. Added in
+        // 0.41.0; the derived values themselves are unchanged.
+        board->Reset();
+        {
+            VARIANT_BOOL hi = VARIANT_FALSE;
+            check(SUCCEEDED(board->get_HasIntersection(&hi)) && hi == VARIANT_TRUE,
+                  "HasIntersection is TRUE on the default construction");
+            board->put_C_X(100.0);
+            board->put_C_Y(100.0);
+            board->put_D_X(101.0);
+            board->put_D_Y(100.0);
+            double hex = 0;
+            board->get_E_X(&hex);
+            check(SUCCEEDED(board->get_HasIntersection(&hi)) && hi == VARIANT_FALSE && hex != hex,
+                  "HasIntersection is FALSE when line CD misses the circle, and E_X is NaN");
+            board->put_C_X(2.2); board->put_C_Y(-1.6);
+            board->put_D_X(-0.4); board->put_D_Y(2.6);
+            check(SUCCEEDED(board->get_HasIntersection(&hi)) && hi == VARIANT_TRUE,
+                  "HasIntersection is TRUE again when the line meets the circle");
+            LPOLESTR hname = (LPOLESTR)L"HasIntersection";
+            DISPID hid = 0;
+            hr = disp->GetIDsOfNames(IID_NULL, &hname, 1, LOCALE_USER_DEFAULT, &hid);
+            VARIANT hres;
+            VariantInit(&hres);
+            DISPPARAMS none = { NULL, NULL, 0, 0 };
+            HRESULT hv = SUCCEEDED(hr)
+                ? disp->Invoke(hid, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &none, &hres, NULL, NULL)
+                : E_FAIL;
+            VARIANT hval;
+            VariantInit(&hval);
+            hval.vt = VT_BOOL; hval.boolVal = VARIANT_FALSE;
+            DISPPARAMS hargs = { &hval, NULL, 1, 0 };
+            HRESULT hput = disp->Invoke(17, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &hargs,
+                                        NULL, NULL, NULL);
+            check(SUCCEEDED(hr) && hid == 17 && SUCCEEDED(hv) && hres.vt == VT_BOOL &&
+                  hres.boolVal == VARIANT_TRUE && hput == DISP_E_MEMBERNOTFOUND,
+                  "GetIDsOfNames(HasIntersection) gives dispid 17, IDispatch reads VT_BOOL, and a put is refused");
+            VariantClear(&hres);
+            check(board->get_HasIntersection(NULL) == E_POINTER,
+                  "HasIntersection refuses a null out pointer");
+        }
+        board->Reset();
         board->ResetView();
         board->Reset();
         IOleObject *fl = NULL;

@@ -131,6 +131,13 @@ arguments (`SetPoint(index, x, y)`, DISPID 104) read them from
 (`set_point`), which validates everything before writing, pushes one undo
 snapshot and raises one `Change("point")`.
 
+`HasIntersection` (DISPID 17, added in 0.41.0) is a read-only computed flag:
+it runs `line_circle` and answers `VARIANT_TRUE`/`VARIANT_FALSE`, so the
+`NaN` of `E_X`/`E_Y` does not have to be compared with itself. It has no
+state, so nothing to persist or undo; `GetIDsOfNames` finds it through the
+type library, whose `propget`-only declaration makes a `DISPATCH_PROPERTYPUT`
+answer `DISP_E_MEMBERNOTFOUND`.
+
 `GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through`LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to
 `LoadTypeLib` on the DLL itself, and answer with the `IGeoBoard` or the coclass
 type info (`IProvideClassInfo2::GetClassInfo`, `GetGUID` → event IID).

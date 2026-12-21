@@ -8,6 +8,23 @@ The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
 the file (findings 20-71, newest first).
 
+## Added (intersection flag round)
+
+### 0.41.0 — `HasIntersection`, a read-only flag for E
+
+Not a fix: `E_X`/`E_Y` read `NaN` when line CD misses the circle, and a
+script had to test that by comparing the coordinate with itself. The new
+`propget`-only `HasIntersection` (DISPID 17, `VARIANT_BOOL`, declared after
+`SetPoint` so the existing vtable slots keep their order) runs `line_circle`
+and answers the question directly. It has no state, so nothing to persist
+or undo, and the `Change` events, the stored streams and the derived values
+are unchanged. Checked in `tools\selftest.cpp` (228 → 233 checks, 0 failed):
+TRUE on the default construction, FALSE with `E_X` NaN after the line is
+moved off the circle, TRUE again after it moves back, `GetIDsOfNames` 17 +
+`DISPATCH_PROPERTYGET` → `VT_BOOL`, a put refused with
+`DISP_E_MEMBERNOTFOUND`, and a null out pointer refused with `E_POINTER`.
+Smoke re-run: 21 `True`.
+
 ## Fixed (object rects round)
 
 ### 71. SetObjectRects ignored the clip rectangle

@@ -40,6 +40,7 @@ enum {
     DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
     DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP, DISPID_CAN_UNDO,
+    DISPID_HAS_INTERSECTION = 17,
     DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW, DISPID_SET_POINT
 };
 
@@ -343,6 +344,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetPoint(long index, double x, double y) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_HasIntersection(VARIANT_BOOL *value) = 0;
 };
 
 class GeoCtl;
@@ -1288,6 +1290,16 @@ class GeoCtl : public IOleObject,
             }
             return S_OK;
         }
+        if (id == DISPID_HAS_INTERSECTION) {
+            if (result) {
+                VARIANT_BOOL b = VARIANT_FALSE;
+                get_HasIntersection(&b);
+                VariantInit(result);
+                result->vt = VT_BOOL;
+                result->boolVal = b;
+            }
+            return S_OK;
+        }
         if ((id >= DISPID_A_X && id <= DISPID_ZOOM) || id == DISPID_SNAP) {
             if (result) {
                 VariantInit(result);
@@ -1366,6 +1378,16 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP SetPoint(long index, double x, double y) {
         return set_point((int)index, x, y) ? S_OK : E_INVALIDARG;
+    }
+    // Whether line CD meets the circle at A through B. E_X and E_Y read NaN
+    // when it does not, so a script can ask this first instead of comparing
+    // the coordinate with itself. Recomputed from the four free points; no
+    // state of its own, so nothing to persist or undo.
+    STDMETHODIMP get_HasIntersection(VARIANT_BOOL *v) {
+        if (!v) return E_POINTER;
+        Pt e;
+        *v = line_circle(m_board, &e) ? VARIANT_TRUE : VARIANT_FALSE;
+        return S_OK;
     }
     // ISpecifyPropertyPages: the control has one page of its own (the points,
     // the view and the grid step), so a property sheet shows those values

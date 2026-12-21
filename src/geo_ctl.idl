@@ -69,6 +69,11 @@ library GeoBoardLib
         // leave a half-moved point when the second value is refused). Declared
         // after FitView so the existing vtable slots keep their order.
         [id(104), helpstring("Move a free point (0=A, 1=B, 2=C, 3=D) to (x, y) in one step")] HRESULT SetPoint([in] long index, [in] double x, [in] double y);
+        // Whether the line through C and D meets the circle at A through B:
+        // E_X and E_Y read NaN when it does not, so a script can ask this
+        // first. Declared after SetPoint so the existing vtable slots keep
+        // their order.
+        [propget, id(17), helpstring("TRUE when line CD meets the circle, so E exists")] HRESULT HasIntersection([out, retval] VARIANT_BOOL *value);
     };
 
     [

@@ -28,6 +28,7 @@ values derived from them are read-only.
 | `Undo` | 102 | method | call | undo the last change; `S_FALSE` (DISP_ID 102 through `IDispatch` returns `S_FALSE`) when the stack is empty |
 | `FitView` | 103 | method | call | centre and zoom the view so the circle and the four points (and E, while the line meets the circle) all fit, with a tenth to spare; one undo step, no-op when the view already frames it |
 | `SetPoint` | 104 | method | call | move one free point (0 = A, 1 = B, 2 = C, 3 = D) to (x, y) in one call: one undo step and one `Change("point")`; a bad index, a non-finite or out-of-range coordinate is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with nothing moved, and a move to the point's own place is a no-op |
+| `HasIntersection` | 17 | VARIANT_BOOL | get | true while line CD meets the circle at A through B, so `E_X`/`E_Y` are numbers rather than `NaN`; read-only |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -63,7 +64,10 @@ through `IDispatch`) when the value is not finite or its magnitude is above
 1e6 (the radius is a square root of a square, so a larger coordinate would
 overflow it to infinity and turn E into NaN); the old value stays and `NaN`
 never reaches the board. Reading `E_X`/`E_Y` when line CD misses the circle
-gives `NaN`, the same way the drawing omits E in that case.
+gives `NaN`, the same way the drawing omits E in that case; `HasIntersection`
+answers `VARIANT_TRUE`/`VARIANT_FALSE` for that case without comparing a
+coordinate with itself, and a put through `IDispatch` answers
+`DISP_E_MEMBERNOTFOUND` (the type library declares it `propget` only).
 
 The event has one sink at a time: a second `Advise` answers
 `CONNECT_E_ADVISELIMIT`, and `Unadvise` must be called with the cookie returned
@@ -204,10 +208,10 @@ back, it leaves no second undo step, a bad index or a coordinate above 1e6 is
 refused with nothing moved, a move to the point's own place saves nothing, and
 too few arguments answer `DISP_E_BADPARAMCOUNT`. An `Undo` during a drag is
 checked too: it takes the drag back and ends the gesture, so the next mouse
-move moves nothing (finding 62). The metafile picture format is requested and played back, too: it used to hang the caller (finding 69). IViewObject2::GetExtent is checked for the content size and for refusing an aspect it does not draw (finding 70). SetObjectRects is checked for clipping the window to the intersection with the clip rect and dropping the region again (finding 71). A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68). A key pressed during a drag (zoom, nudge,
+move moves nothing (finding 62). The metafile picture format is requested and played back, too: it used to hang the caller (finding 69). IViewObject2::GetExtent is checked for the content size and for refusing an aspect it does not draw (finding 70). SetObjectRects is checked for clipping the window to the intersection with the clip rect and dropping the region again (finding 71). HasIntersection (id 17) is checked as TRUE on the default board, FALSE with E_X NaN when line CD misses the circle, TRUE again after the line is moved back, read through IDispatch as VT_BOOL with a put refused. A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (228 checks) and exits non-zero if any failed. It
+prints one line per check (233 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 

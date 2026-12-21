@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.41.0 — 2026-12-22
+
+- New read-only property `HasIntersection` (DISPID 17, `VARIANT_BOOL`): TRUE
+  while the line through CD meets the circle at A through B, so `E_X`/`E_Y`
+  are numbers and not `NaN`. A script can ask the control instead of
+  comparing a coordinate with itself. It is `propget` only in the type
+  library, carries no state (recomputed from the four free points), and is
+  declared after `SetPoint` so existing vtable slots keep their order.
+- `tools\selftest.cpp` 228 → 233 checks, 0 failed: the flag on the default
+  board, FALSE with `E_X` NaN when the line misses, TRUE again after the
+  line moves back, `GetIDsOfNames` 17 + `DISPATCH_PROPERTYGET` returning
+  `VT_BOOL`, a put refused with `DISP_E_MEMBERNOTFOUND`, and a null out
+  pointer refused with `E_POINTER`. `scripts\smoke-test.ps1` re-run: all
+  twenty-one checks `True`.
+
 ## 0.40.0 — 2026-12-22
 
 - `IOleInPlaceObject::SetObjectRects` now clips the control window to the
