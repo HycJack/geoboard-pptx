@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0 — 2026-12-21
+
+- Activation follows OLE's order with the site: `OnUIActivate` before
+  `IOleInPlaceFrame::SetActiveObject`, `OnUIDeactivate` from `UIDeactivate`
+  (finding 44); a `CreateWindowExA` failure takes back `OnInPlaceActivate`
+  with `OnInPlaceDeactivate` (finding 43); `InPlaceDeactivate` only changes the
+  view for a pan that really moved it (finding 45).
+- PowerPoint smoke test re-run against the new build: all seventeen checks
+  `True`; `tools\selftest.exe` → 100 checks, 0 failed.
+
 ## 0.17.0 — 2026-12-21
 
 - A click that only selects a point no longer raises `Change("drag")` or asks

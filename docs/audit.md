@@ -6,9 +6,57 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-42, newest first).
+the file (findings 20-45, newest first).
+
+## Fixed (UI-active round)
+
+### 45. InPlaceDeactivate still changed the view for a pan that never moved
+
+The same no-op rule as finding 39, in the one place the round before forgot:
+InPlaceDeactivate still called changed_view() for any pan in progress when
+the window went away, so leaving a slide right after pressing the middle button
+marked the deck dirty and raised Change("view") without the view having moved.
+
+- Fix: InPlaceDeactivate calls changed_view() only when m_panPushed (the
+  pan actually moved) and clears the flag there too.
+- Checked: the code path is the one the smoke test drives when it leaves the
+  slide mid-pan (the pan has moved, so the view change still happens:
+  saved ViewCenterX = -1 after the pan: True, … still -1 after the slide
+  round trip: True); 	ools\selftest.exe → 100 checks, 0 failed.
+
+### 44. UIDeactivate did not tell the site it had left UI-active state
+
+Activating in place called IOleInPlaceSite::OnInPlaceActivate and gave
+ourselves to the frame (SetActiveObject), but never called
+OnUIActivate, and UIDeactivate dropped the frame's active object without
+OnUIDeactivate. A container that tracks which object owns the frame's UI (a
+frame that shows the object's menus/toolbars, a host that keys its keyboard
+handling off that state) saw the object's UI-active state change without being
+told.
+
+- Fix: ActivateInPlace calls m_inPlaceSite->OnUIActivate() before
+  SetActiveObject, and UIDeactivate calls
+  m_inPlaceSite->OnUIDeactivate(FALSE) after clearing the frame's object.
+- Checked: PowerPoint smoke test re-run against the new build: all seventeen
+  checks True (insert, slide show, drag, arrows, zoom, reset, grid, pan, undo,
+  and the three Presentation.Saved checks); 	ools\selftest.exe → 100 checks,
+  0 failed.
+
+### 43. A failed CreateWindow left the site in the in-place active state
+
+ActivateInPlace called OnInPlaceActivate() and then returned E_FAIL when
+CreateWindowExA failed, without OnInPlaceDeactivate(). The site then
+believed an in-place object existed where there was no window, and a later
+InPlaceDeactivate found no window to tear down (if (!m_hwnd) early return)
+so the site's state was never corrected.
+
+- Fix: a failed window creation calls m_inPlaceSite->OnInPlaceDeactivate(),
+  releases the frame, and leaves m_active FALSE.
+- Checked: reviewed against the activation path; 	ools\selftest.exe → 100
+  checks, 0 failed; PowerPoint smoke test re-run, all seventeen checks True.
 
 ## Fixed (click round)
+
 
 ### 42. A click that only selected a point raised Change("drag") and asked the slide to save
 

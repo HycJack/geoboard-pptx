@@ -1043,17 +1043,24 @@ class GeoCtl : public IOleObject,
         // docs/audit.md found the view at (-2.12, 0.54) with only moves posted.
         if (m_drag >= 0) end_drag(true);
         if (m_pan) {
+            // A pan that never moved the view is no change (finding 39):
+            // changed_view() only when the pan really moved it.
+            bool moved = m_panPushed;
             m_pan = 0;
+            m_panPushed = false;
             if (GetCapture() == m_hwnd) ReleaseCapture();
-            changed_view();
+            if (moved) changed_view();
         }
         // Remember whether the control held the keyboard so the next window
         // can take it back: PowerPoint does not put the focus back into a
         // reactivated control, so keys (Ctrl+Z, the arrows) would go to the
         // slide show instead of the board.
         m_restoreFocus = (GetFocus() == m_hwnd);
-        // Leave UI-active state while the frame pointer is still valid.
+        // Leave UI-active state while the frame pointer is still valid. A
+        // container may answer OnUIDeactivate by deactivating us itself; then
+        // the nested call has already done the rest of this.
         UIDeactivate();
+        if (!m_hwnd) return S_OK;
         if (m_frame) { m_frame->Release(); m_frame = NULL; }
         DestroyWindow(m_hwnd);
         m_hwnd = NULL;
@@ -1070,6 +1077,9 @@ class GeoCtl : public IOleObject,
         if (m_uiActive) {
             m_uiActive = FALSE;
             if (m_frame) m_frame->SetActiveObject(NULL, NULL);
+            // The partner of OnUIActivate: the site learns the object has given
+            // the frame's UI back.
+            if (m_inPlaceSite) m_inPlaceSite->OnUIDeactivate(FALSE);
         }
         return S_OK;
     }
@@ -1419,9 +1429,19 @@ class GeoCtl : public IOleObject,
                                  pos.left, pos.top, pos.right - pos.left, pos.bottom - pos.top,
                                  parent, NULL, g_hinst, this);
         note(m_hwnd ? "  window created" : "  CreateWindow failed");
-        if (!m_hwnd) return E_FAIL;
+        if (!m_hwnd) {
+            // We already told the site we were activating: take that back, or
+            // the site believes an in-place object lives where there is none.
+            m_inPlaceSite->OnInPlaceDeactivate();
+            if (m_frame) { m_frame->Release(); m_frame = NULL; }
+            return E_FAIL;
+        }
         m_active = TRUE;
         m_rect = pos;
+        // OLE's order for becoming UI-active: tell the site (so it knows the
+        // object is taking the frame's UI), then hand ourselves to the frame as
+        // its active object. UIDeactivate undoes both.
+        m_inPlaceSite->OnUIActivate();
         if (m_frame) {
             m_frame->SetActiveObject(static_cast<IOleInPlaceActiveObject *>(this), L"GeoBoard");
             m_uiActive = TRUE;

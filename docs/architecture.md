@@ -59,6 +59,12 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   which activates in place through `IOleInPlaceSite::GetWindowContext`. Its
   clip rect and `OLEINPLACEFRAMEINFO` are required out parameters; NULL there
   crashed the second activation (`RPC_E_SERVERFAULT`, stack overflow).
+  Activation tells the site in OLE's order: `OnInPlaceActivate` (and takes it
+  back with `OnInPlaceDeactivate` when the window cannot be created),
+  `OnUIActivate` before `IOleInPlaceFrame::SetActiveObject`, and
+  `UIDeactivate` reports `OnUIDeactivate` after dropping the frame's active
+  object. If a container answers `OnUIDeactivate` by deactivating the object
+  itself, `InPlaceDeactivate` sees the window already gone and returns.
 - In Normal view PowerPoint never calls `DoVerb`; the control's window is never
   created, so there is nothing to drag.
 - `GetMiscStatus` returns `0x20181`: `INSIDEOUT`, `ACTIVATEWHENVISIBLE`,
