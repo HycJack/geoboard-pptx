@@ -130,7 +130,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.14.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.15.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -202,7 +202,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   posted to its new window did nothing (`zoom = 1.728 …: False` before the
   fix). The control now remembers that it held the focus and takes it back
   when it is activated again (`zoom = 1.728 …: True`).
-- `tools\selftest.exe`: 97 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 99 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the

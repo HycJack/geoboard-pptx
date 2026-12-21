@@ -113,7 +113,10 @@ seen here with a renamed CLSID and is fixed by writing the locale keys.
 `IPersistStorage::Save` writes the four points as raw `Pt[4]` into the stream
 `GeoBoard` of the control's storage inside the `.pptx`, and the view
 (`cx`, `cy`, `zoom` and the grid step `snap` as four doubles) into
-`GeoBoardView`; `Load` reads both back. The view stream is optional: a deck
+`GeoBoardView`; `Load` reads both back. `Load` starts from the default
+construction and the default view, so a storage without the points stream, or
+with a non-finite point, loads the defaults rather than keeping what the
+control held before (finding 38). The view stream is optional: a deck
 written by an older build has only `GeoBoard`, loads its points and gets the
 default view. A 24-byte view stream (three doubles, written before the grid
 existed) loads its view with the grid off. A non-finite value, a zoom outside

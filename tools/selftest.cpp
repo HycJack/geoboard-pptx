@@ -653,6 +653,36 @@ int main(void) {
                   "a 24-byte view stream loads the view with snapping off");
             prev->Release();
         }
+
+        // A storage with no points stream, and one whose points are not
+        // finite: Load puts the default construction in, never the points the
+        // control happened to hold before.
+        IStorage *empty = scratch_storage();
+        if (empty) {
+            board->put_A_X(4.0);
+            double ea = 0;
+            check(SUCCEEDED(ps->Load(empty)) &&
+                  SUCCEEDED(board->get_A_X(&ea)) && approx(ea, -1.6),
+                  "a storage with no points stream loads the default construction");
+            empty->Release();
+        }
+        IStorage *bad = scratch_storage();
+        if (bad) {
+            IStream *pack = NULL;
+            double pts[8] = { -1.0, -0.5, 0.5, 1.0, 1.5, -1.0, 0.0, 2.0 };
+            pts[0] = sqrt(-1.0);   // NaN: not a point
+            if (SUCCEEDED(bad->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(pts, sizeof pts, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            board->put_A_X(4.0);
+            double ba = 0;
+            check(SUCCEEDED(ps->Load(bad)) &&
+                  SUCCEEDED(board->get_A_X(&ba)) && approx(ba, -1.6),
+                  "a points stream with NaN loads the default construction");
+            bad->Release();
+        }
         ps->Release();
     }
 

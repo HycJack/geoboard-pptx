@@ -1149,6 +1149,12 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP Load(IStorage *storage) {
         note("Load");
         if (!storage) return E_POINTER;
+        // A load replaces the whole state: a storage without a points stream,
+        // or one whose points are not finite, must load the default
+        // construction rather than keep the points of whatever the control
+        // showed before (Load on an already used instance is what the self
+        // test does, and what a host does when it reuses the object).
+        m_board = Board();
         IStream *st = NULL;
         if (SUCCEEDED(storage->OpenStream(L"GeoBoard", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) && st) {
             Pt pts[4];

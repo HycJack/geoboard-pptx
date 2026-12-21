@@ -6,7 +6,27 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-37, newest first).
+the file (findings 20-38, newest first).
+
+## Fixed (load round)
+
+### 38. Load left the previous construction in place when the stream was missing or bad
+
+`Load` reset the view and the grid to their defaults but only overwrote the
+points when the `GeoBoard` stream existed and held four finite points. A
+storage without that stream, or one whose first point was `NaN`, therefore
+loaded whatever construction the control had before, while the view described
+the stored document: the picture on the slide and the view in the stream came
+from two different decks.
+
+- Fix: `Load` assigns the default construction before reading the points
+  stream, and an invalid stream leaves those defaults.
+- Checked: `tools\selftest.cpp` — `a storage with no points stream loads the
+  default construction` and `a points stream with NaN loads the default
+  construction` (both set `A_X = 4` first and read `-1.6` back);
+  `99 checks, 0 failed`. `scripts\smoke-test.ps1` re-run: all fourteen
+  saved-storage checks `True`.
+- Round summary: `tools\selftest.exe` → `99 checks, 0 failed` (was 97).
 
 ## Fixed (no-op round)
 

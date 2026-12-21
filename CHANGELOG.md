@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0 — 2026-12-21
+
+- Load puts the default construction in before reading the points stream, so
+  a storage without one (or with a non-finite point) loads the default
+  construction instead of keeping the points the control had before (finding
+  38).
+- 	ools\selftest.cpp 97 → 99 checks, 0 failed; scripts\smoke-test.ps1
+  re-run: every saved-storage check still True.
+
 ## 0.14.0 — 2026-12-21
 
 - A write of the value already stored — a coordinate, the view, the grid, a

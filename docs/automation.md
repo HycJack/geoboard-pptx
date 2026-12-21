@@ -75,7 +75,9 @@ that ends on the point where it started — with a grid on, a drag inside one
 cell — is no step at all. The stack lives in the control, not in the slide:
 saving and reopening the deck restores the construction and the view, but a
 fresh control starts with an empty stack, and `Load` (a host loading a stored
-object into an existing instance) clears the history and the selection.
+object into an existing instance) clears the history and the selection. A
+storage without a points stream, or one whose points are not finite, loads the
+default construction — never the points the control held before.
 
 ## Events
 
@@ -163,8 +165,12 @@ oldest dropped), the three names through `IDispatch`, and `Ctrl+Z` through
 `TranslateAccelerator`. The data object's contract details are checked as
 well: a format with `lindex` other than -1 is refused by `QueryGetData` and
 `GetData`, the `DAdvise` family answers `OLE_E_ADVISENOTSUPPORTED`, and
-`SetExtent`/`GetExtent` refuse another aspect and a zero size. It prints one
-line per check (93 checks) and exits non-zero if any failed.
+`SetExtent`/`GetExtent` refuse another aspect and a zero size. A write of a
+value the control already stores raises no `Change` event (the sink count stays
+put) and leaves `IsDirty` at `S_FALSE`; `DoVerb(OLEIVERB_OPEN)` answers
+`E_NOTIMPL`; `SetClientSite(NULL)` succeeds; a storage with no points stream
+and one with a `NaN` point both load the default construction. It prints one
+line per check (99 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
