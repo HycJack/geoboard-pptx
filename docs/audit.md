@@ -6,7 +6,34 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-79, newest first).
+the file (findings 20-80, newest first).
+
+## Fixed (property page layout round)
+
+### 80. The property page was clipped at the size the host gives it
+
+The page answered `PROPPAGEINFO::size` = 7699×5689 HIMETRIC (290×215 px) and
+the host sizes the page by exactly that. Measured on 0.50.0: the dialog the
+page creates was 274×176 px **client** (290×215 px window), because its template
+lacked `DS_CONTROL` and so kept a caption frame the page does not want
+(`WS_CHILD | DS_SETFONT | DS_FIXEDSYS` only), and the template was 132 DLU
+tall while its last row (grid step, `EDITTEXT` at y = 120, height 13) ends at
+133 DLU. At the size the host gives, the last three edit fields were outside
+the client area: `ViewCentreX` and `ViewCentreY` (y 169–190) and `Snap`
+(y 195–216) of a 176-px client, with their labels — 6 of the page's children
+cut off. A user opening Properties saw a page whose bottom rows could not be
+reached or edited, and `Snap` never at all.
+
+- Fix: the template has `DS_CONTROL` (a page sits inside the frame the host
+  gives it, no caption frame of its own) and is 140 DLU tall; `kPropDluH` is
+  140 so `PROPPAGEINFO::size` matches the template. Measured after: the dialog
+  window and its client are both 290×228 px — the rectangle the host set — and
+  all twelve fields end at y ≤ 216 or x ≤ 282, inside the client.
+- Checked: `tools\selftest.cpp` (280 → 282 checks, 0 failed) calls
+  `GetPageInfo`, moves the activated page to exactly that rectangle and checks
+  every one of the twelve fields lies inside the client, and that the client is
+  the rectangle the host gave. Against the 0.50.0 DLL both fail
+  (`282 checks, 2 failed`). Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (draw index round)
 

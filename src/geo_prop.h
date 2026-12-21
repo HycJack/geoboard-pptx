@@ -20,8 +20,10 @@
 #define IDC_PROP_SNAP 1012
 
 // The page dialog's size in dialog units (the template below), used to answer
-// PROPPAGEINFO::size.
+// PROPPAGEINFO::size. The height is the template's: the last row ends at 133
+// DLU, so 140 leaves a little space and the page opens fully inside it
+// (finding 80).
 #define kPropDluW 194
-#define kPropDluH 132
+#define kPropDluH 140
 
 #endif

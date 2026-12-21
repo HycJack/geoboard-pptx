@@ -4,7 +4,7 @@
 1 TYPELIB "GeoBoard.tlb"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,50,0,0
+FILEVERSION 0,51,0,0
 PRODUCTVERSION 0,25,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
@@ -18,11 +18,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "GeoBoard"
             VALUE "FileDescription", "GeoBoard ActiveX geometry control"
-            VALUE "FileVersion", "0.50.0.0"
+            VALUE "FileVersion", "0.51.0.0"
             VALUE "InternalName", "GeoBoard"
             VALUE "OriginalFilename", "GeoBoard.dll"
             VALUE "ProductName", "GeoBoard"
-            VALUE "ProductVersion", "0.50.0.0"
+            VALUE "ProductVersion", "0.51.0.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -33,8 +33,13 @@ END
 
 // The control's property page: the four free points (X and Y each), the view
 // (zoom and centre) and the grid step. The IDs are in geo_prop.h.
-IDD_GEOPROP DIALOGEX 0, 0, 194, 132
-STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+// DS_CONTROL: the page sits inside the frame the host gives it (finding 80).
+// Without it the dialog kept a caption frame, so at the size PROPPAGEINFO::size
+// reports the client area was 16 px shorter than the fields and the last rows
+// were cut off. The template is 140 DLU tall: the last row (grid step, y=120
+// + 13) must not touch the bottom edge.
+IDD_GEOPROP DIALOGEX 0, 0, 194, 140
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
 CAPTION "GeoBoard"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1

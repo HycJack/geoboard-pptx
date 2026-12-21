@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.51.0 — 2026-12-22
+
+- The property page is no longer clipped at the size it reports
+  (finding 80). Its template lacked `DS_CONTROL` and so kept a caption frame
+  (a 274×176 px client inside the 290×215 px page the host gives), and it was
+  one DLU shorter than its content: `ViewCentreX`, `ViewCentreY` and `Snap`
+  were outside the client. The page now has `DS_CONTROL`, the template is
+  140 DLU tall (`kPropDluH`), and all twelve fields fit inside the page at
+  `PROPPAGEINFO::size`.
+- `tools\selftest.cpp` 280 → 282 checks, 0 failed (both fail against the
+  0.50.0 DLL: `282 checks, 2 failed`): all twelve fields inside the page at the
+  reported size, and the client area equal to the rectangle the host set.
+  Smoke all twenty-one checks `True`.
+
 ## 0.50.0 — 2026-12-22
 
 - `IViewObject::Draw` now refuses an `lindex` other than -1 with `DV_E_LINDEX`

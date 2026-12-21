@@ -64,8 +64,17 @@ DEFINE_GUID(IID_ISpecifyPropertyPages, 0xb196b28b, 0xbab4, 0x101a, 0xb6, 0x9c, 0
 DEFINE_GUID(IID_IPropertyPage, 0xb196b28d, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07);
 // The page dialog's field IDs, from src\geo_prop.h.
 #define IDC_PROP_AX 1001
+#define IDC_PROP_AY 1002
 #define IDC_PROP_BX 1003
+#define IDC_PROP_BY 1004
+#define IDC_PROP_CX 1005
+#define IDC_PROP_CY 1006
+#define IDC_PROP_DX 1007
+#define IDC_PROP_DY 1008
 #define IDC_PROP_ZOOM 1009
+#define IDC_PROP_VCX 1010
+#define IDC_PROP_VCY 1011
+#define IDC_PROP_SNAP 1012
 
 // IGeoBoard, in IDL declaration order (a dual interface also carries the
 // IDispatch methods in front of its own).
@@ -791,6 +800,40 @@ int main(void) {
                 board->get_A_X(&axKept2);
                 check(SUCCEEDED(hr) && approx(zoom3, 2.5) && axKept2 == 0.123456789,
                       "editing one field leaves the unedited ones exact (finding 68)");
+                // Finding 80: a host sizes the page by PROPPAGEINFO::size. The
+                // dialog kept a caption frame (DS_CONTROL was missing) and its
+                // template was one DLU shorter than its content, so the last
+                // rows (ViewCentreX/Y in the measured case, Snap entirely) were
+                // cut off at the size the host actually gives the page.
+                {
+                    PROPPAGEINFO pi2;
+                    ZeroMemory(&pi2, sizeof pi2);
+                    if (SUCCEEDED(page->GetPageInfo(&pi2)) && pi2.size.cx > 0 && pi2.size.cy > 0) {
+                        RECT pr = { 0, 0, pi2.size.cx * 96 / 2540, pi2.size.cy * 96 / 2540 };
+                        page->Move(&pr);
+                        RECT cr;
+                        GetClientRect(dlg, &cr);
+                        static const int ids[12] = {
+                            IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
+                            IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
+                            IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP };
+                        bool allIn = true;
+                        for (int i = 0; i < 12; i++) {
+                            HWND c = GetDlgItem(dlg, ids[i]);
+                            RECT r;
+                            if (!c || !GetWindowRect(c, &r)) { allIn = false; continue; }
+                            POINT p1 = { r.right, r.bottom };
+                            ScreenToClient(dlg, &p1);
+                            if (p1.x > cr.right || p1.y > cr.bottom) allIn = false;
+                        }
+                        check(allIn, "all twelve fields fit inside the page at the size GetPageInfo reports (finding 80)");
+                        check(cr.right >= pr.right && cr.bottom >= pr.bottom,
+                              "the page dialog's client area is the rectangle the host gave it (finding 80)");
+                        if (pi2.pszTitle) CoTaskMemFree(pi2.pszTitle);
+                        if (pi2.pszDocString) CoTaskMemFree(pi2.pszDocString);
+                        if (pi2.pszHelpFile) CoTaskMemFree(pi2.pszHelpFile);
+                    }
+                }
             }
             page->Deactivate();
             if (parent) DestroyWindow(parent);
