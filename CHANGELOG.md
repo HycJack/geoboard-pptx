@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.26.0 — 2026-12-22
+
+- `FitView()` (DISPID 103, dual interface and `IDispatch`) and the `F` key:
+  centre and zoom the view so the circle, the four free points and E fit with
+  a tenth to spare. One undo step, a no-op when the view already frames the
+  construction, a finite zoom for a degenerate construction.
+- `DoVerb(OLEIVERB_UIACTIVATE)` / the primary verb on an object that is
+  in-place active but UI-deactivated now becomes UI-active again (the
+  `OnUIActivate` + `SetActiveObject` sequence is idempotent in
+  `make_ui_active`; finding 58).
+- An unknown positive verb runs the primary verb and answers
+  `OLEOBJ_S_INVALIDVERB`; an unknown negative one answers `E_NOTIMPL` instead
+  of `S_OK` (finding 57).
+- `tools\selftest.cpp` 145 → 157 checks, 0 failed; `scripts\smoke-test.ps1`
+  gains `F fits Zoom = 0.98891`, `F fits ViewCenterX = -1.51177` and
+  `F fits ViewCenterY = -0.9`, all `True`.
+
 ## 0.25.0 — 2026-12-22
 
 - `ViewCenterX`/`ViewCenterY` are bounded to ±1e6 like a coordinate: a centre

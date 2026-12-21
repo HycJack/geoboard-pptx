@@ -93,6 +93,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE put_Snap(double v) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_CanUndo(VARIANT_BOOL *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
 };
 
 static int g_checks, g_failed;
@@ -349,6 +350,86 @@ int main(void) {
           SUCCEEDED(board->get_ViewCenterY(&vy)) && approx(vy, -0.7),
           "ResetView restores the default view");
 
+    // FitView frames the construction. The expected numbers come from the
+    // default board by hand: the circle at A (-1.6, -0.9) with radius
+    // |AB| = 3.6235 reaches x in [-5.2235, 2.0235], y in [-4.5235, 2.7235];
+    // point C (2.2, -1.6) widens the box to 7.4235 x 7.2471, whose centre is
+    // (-1.5118, -0.9), and with a tenth to spare 8.6 / (7.2471 * 1.2) is the
+    // zoom that fits the height (0.98891, tighter than the width's 1.30217).
+    {
+        board->Reset();
+        board->ResetView();
+        double fx = 0, fy = 0, fz = 0;
+        check(SUCCEEDED(board->FitView()) &&
+              SUCCEEDED(board->get_ViewCenterX(&fx)) && approx(fx, -1.5117670932) &&
+              SUCCEEDED(board->get_ViewCenterY(&fy)) && approx(fy, -0.9) &&
+              SUCCEEDED(board->get_Zoom(&fz)) && approx(fz, 0.98890562335),
+              "FitView centres the view on the construction and zooms it to fit");
+        // Every free point and E lie inside the fitted box, with the margin.
+        double ex = 0, ey = 0;
+        board->get_E_X(&ex);
+        board->get_E_Y(&ey);
+        const double hw = 11.6 / 2 / fz, hh = 8.6 / 2 / fz;
+        const double px[5] = { -1.6, 1.2, 2.2, -0.4, ex };
+        const double py[5] = { -0.9, 1.4, -1.6, 2.6, ey };
+        bool inside = true;
+        for (int i = 0; i < 5; i++)
+            if (px[i] < fx - hw || px[i] > fx + hw || py[i] < fy - hh || py[i] > fy + hh) inside = false;
+        check(inside, "every point the construction draws is inside the fitted view");
+        // A second FitView changes nothing, so it pushes no undo step.
+        VARIANT_BOOL canBefore = VARIANT_FALSE, canAfter = VARIANT_FALSE;
+        board->get_CanUndo(&canBefore);
+        double fx2 = 0, fy2 = 0, fz2 = 0;
+        board->FitView();
+        board->get_CanUndo(&canAfter);
+        board->get_ViewCenterX(&fx2);
+        board->get_ViewCenterY(&fy2);
+        board->get_Zoom(&fz2);
+        check(canBefore == canAfter && fx2 == fx && fy2 == fy && fz2 == fz,
+              "FitView on a view that already frames the construction is a no-op");
+        // It is one undo step: Undo puts the view back.
+        double ux = 0, uy = 0, uz = 0;
+        board->Undo();
+        board->get_ViewCenterX(&ux);
+        board->get_ViewCenterY(&uy);
+        board->get_Zoom(&uz);
+        check(approx(ux, 0.0) && approx(uy, -0.7) && approx(uz, 1.0),
+              "Undo takes the fitted view back to the default view");
+        // A point moved far away is framed again.
+        board->put_B_X(6.0);
+        board->put_B_Y(5.0);
+        board->FitView();
+        board->get_ViewCenterX(&fx);
+        board->get_ViewCenterY(&fy);
+        board->get_Zoom(&fz);
+        check(6.0 >= fx - 11.6 / 2 / fz && 6.0 <= fx + 11.6 / 2 / fz &&
+              5.0 >= fy - 8.6 / 2 / fz && 5.0 <= fy + 8.6 / 2 / fz,
+              "FitView frames a point moved well away from the circle");
+        // A degenerate construction (all four points in the same place) does
+        // not ask for an infinite zoom: the box is at least two units wide and
+        // the zoom stays inside the allowed range.
+        board->put_A_X(1.0); board->put_A_Y(1.0);
+        board->put_B_X(1.0); board->put_B_Y(1.0);
+        board->put_C_X(1.0); board->put_C_Y(1.0);
+        board->put_D_X(1.0); board->put_D_Y(1.0);
+        board->FitView();
+        board->get_Zoom(&fz);
+        board->get_ViewCenterX(&fx);
+        board->get_ViewCenterY(&fy);
+        check(approx(fx, 1.0) && approx(fy, 1.0) && fz >= 0.25 && fz <= 8.0 && fz == fz,
+              "FitView keeps a degenerate construction on screen with a finite zoom");
+        board->Reset();
+        board->ResetView();
+        // FitView pushed undo steps of its own: drop the history again so the
+        // rounds below start from the same stack they did before (the container
+        // does the same with OLEIVERB_DISCARDUNDOSTATE before a save).
+        IOleObject *fl = NULL;
+        if (SUCCEEDED(board->QueryInterface(IID_IOleObject, (void **)&fl)) && fl) {
+            fl->DoVerb(OLEIVERB_DISCARDUNDOSTATE, NULL, NULL, 0, NULL, NULL);
+            fl->Release();
+        }
+    }
+
     // IDispatch: the path a script host uses.
     IDispatch *disp = NULL;
     hr = board->QueryInterface(IID_IDispatch, (void **)&disp);
@@ -440,6 +521,23 @@ int main(void) {
               SUCCEEDED(board->get_Snap(&snap_id)) && approx(snap_id, 0.5),
               "Invoke Snap = 9 is refused and leaves 0.5");
         board->put_Snap(0.0);
+        // FitView is on the dual interface and reachable by name too (id 103).
+        LPOLESTR fname = (LPOLESTR)L"FitView";
+        DISPID fid = 0;
+        hr = disp->GetIDsOfNames(IID_NULL, &fname, 1, LOCALE_USER_DEFAULT, &fid);
+        check(SUCCEEDED(hr) && fid == 103, "GetIDsOfNames(FitView) gives dispid 103");
+        board->Reset();
+        board->put_Zoom(5.0);
+        double fitz = 0;
+        check(SUCCEEDED(disp->Invoke(103, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &zempty, NULL, NULL, NULL)) &&
+              SUCCEEDED(board->get_Zoom(&fitz)) && approx(fitz, 0.98890562335),
+              "Invoke FitView (103) frames the construction like the method call");
+        board->ResetView();
+        IOleObject *fl = NULL;
+        if (SUCCEEDED(board->QueryInterface(IID_IOleObject, (void **)&fl)) && fl) {
+            fl->DoVerb(OLEIVERB_DISCARDUNDOSTATE, NULL, NULL, 0, NULL, NULL);
+            fl->Release();
+        }
         disp->Release();
     }
 
@@ -839,6 +937,21 @@ int main(void) {
             check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator leaves an arrow key with no selection to the host");
             m.wParam = 'X';
             check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator leaves an unknown key to the host");
+            // F frames the construction: the view moves away from the default
+            // and back to the fitted one without a script.
+            double f0 = 0, f1 = 0, f2 = 0;
+            board->Reset();
+            board->put_Zoom(4.0);
+            board->put_ViewCenterX(3.0);
+            board->get_Zoom(&f0);
+            m.wParam = 'F';
+            HRESULT hf = ipa->TranslateAccelerator(&m);
+            board->get_Zoom(&f1);
+            check(hf == S_OK && approx(f0, 4.0) && approx(f1, 0.98890562335),
+                  "TranslateAccelerator handles F (S_OK, the view framed)");
+            board->ResetView();
+            board->get_Zoom(&f2);
+            check(approx(f2, 1.0), "ResetView takes the framed view back to the default");
             m.message = WM_KEYUP;
             m.wParam = '0';
             check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator ignores key-up messages");
@@ -1304,6 +1417,16 @@ int main(void) {
             check(SUCCEEDED(h) && site2->live == 1 && site2->uiActive == 1 &&
                   wnd2 != NULL && IsWindow(wnd2) && GetParent(wnd2) == host,
                   "the object activates again with the new site");
+            // A container may UI-deactivate without deactivating the object and
+            // then ask for UIACTIVATE again: the object has to become UI-active
+            // again (finding 58). Before, ActivateInPlace found its window and
+            // answered S_OK while m_uiActive stayed false.
+            HRESULT hd = ipo->UIDeactivate();
+            int uiAfterDeactivate = site2->uiActive;
+            HRESULT hu = act->DoVerb(OLEIVERB_UIACTIVATE, NULL, NULL, 0, NULL, NULL);
+            check(SUCCEEDED(hd) && uiAfterDeactivate == 0 && SUCCEEDED(hu) &&
+                  site2->uiActive == 1 && site2->live == 1 && IsWindow(wnd2),
+                  "DoVerb(UIACTIVATE) makes an in-place active object UI-active again (finding 58)");
             h = act->SetClientSite(NULL);
             check(SUCCEEDED(h) && site2->live == 0 && site2->uiActive == 0 && !IsWindow(wnd2),
                   "SetClientSite(NULL) deactivates the in-place object before dropping the site");
@@ -1311,6 +1434,16 @@ int main(void) {
             HRESULT hh = act->DoVerb(OLEIVERB_HIDE, NULL, NULL, 0, NULL, NULL);
             check(SUCCEEDED(h) && SUCCEEDED(hh) && site2->live == 0 && site2->uiActive == 0,
                   "DoVerb(OLEIVERB_HIDE) leaves the in-place state");
+            // The OLE rule for an unknown verb (DoVerb notes to implementers):
+            // a positive one is carried out as the primary verb and answered
+            // OLEOBJ_S_INVALIDVERB, a negative one is ignored with E_NOTIMPL
+            // (finding 57). Answering S_OK for both said the verb happened.
+            h = act->DoVerb(42, NULL, site2, 0, NULL, NULL);
+            HRESULT hn = act->DoVerb(-42, NULL, NULL, 0, NULL, NULL);
+            check(h == OLEOBJ_S_INVALIDVERB && site2->live == 1 && site2->uiActive == 1 &&
+                  hn == E_NOTIMPL && site2->live == 1,
+                  "an unknown positive verb activates as the primary with OLEOBJ_S_INVALIDVERB, a negative one answers E_NOTIMPL");
+            act->DoVerb(OLEIVERB_HIDE, NULL, NULL, 0, NULL, NULL);
             HWND none = NULL;
             check(ipo->InPlaceDeactivate() == S_OK && ipo->GetWindow(&none) == E_FAIL,
                   "InPlaceDeactivate on an inactive object succeeds and is a no-op");

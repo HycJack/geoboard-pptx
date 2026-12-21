@@ -36,7 +36,7 @@ enum {
     DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
     DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP, DISPID_CAN_UNDO,
-    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO
+    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW
 };
 
 static const char *kProgID = "GeoBoard.Control";
@@ -337,6 +337,7 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE put_Snap(double value) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_CanUndo(VARIANT_BOOL *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
 };
 
 class GeoCtl;
@@ -526,9 +527,17 @@ class GeoCtl : public IOleObject,
         switch (verb) {
         case OLEIVERB_SHOW:
         case OLEIVERB_INPLACEACTIVATE:
-        case OLEIVERB_UIACTIVATE:
-        case OLEIVERB_PRIMARY:
             return ActivateInPlace();
+        case OLEIVERB_UIACTIVATE:
+        case OLEIVERB_PRIMARY: {
+            // Both mean the object has to end up UI-active. If it is already in
+            // place active but was UI-deactivated before, ActivateInPlace alone
+            // answered S_OK and left it without the UI state the verb asks for
+            // (finding 58).
+            HRESULT hr = ActivateInPlace();
+            if (SUCCEEDED(hr) && m_hwnd && !m_uiActive) make_ui_active();
+            return hr;
+        }
         case OLEIVERB_HIDE:
             InPlaceDeactivate();
             return S_OK;
@@ -544,7 +553,17 @@ class GeoCtl : public IOleObject,
             m_undoN = 0;
             return S_OK;
         }
-        return S_OK;
+        // Any other verb follows the OLE rule for implementers: an unknown
+        // positive verb is carried out as the primary verb and answered
+        // OLEOBJ_S_INVALIDVERB, an unknown negative one is ignored and answered
+        // E_NOTIMPL. Answering S_OK for both (what this did) told a container
+        // the verb it asked for had been carried out (finding 57).
+        if (verb > 0) {
+            HRESULT hr = ActivateInPlace();
+            if (SUCCEEDED(hr) && m_hwnd && !m_uiActive) make_ui_active();
+            return OLEOBJ_S_INVALIDVERB;
+        }
+        return E_NOTIMPL;
     }
     STDMETHODIMP EnumVerbs(IEnumOLEVERB **) { return E_NOTIMPL; }
     STDMETHODIMP Update() { note("Update"); Invalidate(); return S_OK; }
@@ -744,6 +763,48 @@ class GeoCtl : public IOleObject,
         fire_change("undo");
         return true;
     }
+    // Frame the construction: the circle at A through B and the four free
+    // points (E too, while the line through C and D meets the circle) are all
+    // inside the view with a tenth of the box to spare. The line itself is
+    // infinite, so it is not framed; the four points that define it are. One
+    // undo step and one Change("view"), and a view that already frames it is
+    // no change at all.
+    void fit_view() {
+        double r = circle_radius(m_board);
+        double x0 = m_board.A.x - r, x1 = m_board.A.x + r;
+        double y0 = m_board.A.y - r, y1 = m_board.A.y + r;
+        const Pt pts[4] = { m_board.A, m_board.B, m_board.C, m_board.D };
+        for (int i = 0; i < 4; i++) {
+            if (pts[i].x < x0) x0 = pts[i].x;
+            if (pts[i].x > x1) x1 = pts[i].x;
+            if (pts[i].y < y0) y0 = pts[i].y;
+            if (pts[i].y > y1) y1 = pts[i].y;
+        }
+        Pt e;
+        if (line_circle(m_board, &e)) {
+            if (e.x < x0) x0 = e.x;
+            if (e.x > x1) x1 = e.x;
+            if (e.y < y0) y0 = e.y;
+            if (e.y > y1) y1 = e.y;
+        }
+        double w = x1 - x0, h = y1 - y0;
+        // A degenerate construction (every point in one place) would ask for an
+        // infinite zoom: two units across is the smallest box that is framed.
+        if (w < 2) w = 2;
+        if (h < 2) h = 2;
+        double zoom = kZoomMin;
+        double zx = kViewW / (w * 1.2), zy = kViewH / (h * 1.2);
+        zoom = zx < zy ? zx : zy;
+        if (zoom > kZoomMax) zoom = kZoomMax;
+        if (zoom < kZoomMin) zoom = kZoomMin;
+        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        if (cx == m_view.cx && cy == m_view.cy && zoom == m_view.zoom) return;
+        push_undo();
+        m_view.cx = cx;
+        m_view.cy = cy;
+        m_view.zoom = zoom;
+        changed_view();
+    }
     void changed_view() {
         m_dirty = TRUE;
         Invalidate();
@@ -878,6 +939,11 @@ class GeoCtl : public IOleObject,
         case '0':
             reset_view();
             return true;
+        // F frames the construction again: a show that zoomed or panned away
+        // from it can come back without a script.
+        case 'F':
+            fit_view();
+            return true;
         case 'R':
             reset_board();
             m_sel = -1;
@@ -944,6 +1010,11 @@ class GeoCtl : public IOleObject,
                 bool undone = pop_undo();
                 if (result) VariantInit(result);
                 return undone ? S_OK : S_FALSE;
+            }
+            if (id == DISPID_FIT_VIEW) {
+                fit_view();
+                if (result) VariantInit(result);
+                return S_OK;
             }
         }
         if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
@@ -1050,6 +1121,10 @@ class GeoCtl : public IOleObject,
         return S_OK;
     }
     STDMETHODIMP Undo(void) { return pop_undo() ? S_OK : S_FALSE; }
+    STDMETHODIMP FitView(void) {
+        fit_view();
+        return S_OK;
+    }
 
     // IProvideClassInfo2: hosts that expose a control to automation ask for
     // the coclass type info (FindConnectionPoint / OLEFormat.Object use it).
@@ -1543,15 +1618,8 @@ class GeoCtl : public IOleObject,
         m_rect = pos;
         // OLE's order for becoming UI-active: tell the site (so it knows the
         // object is taking the frame's UI), then hand ourselves to the frame as
-        // its active object. UIDeactivate undoes both. The UI-active state is
-        // the site's answer to OnUIActivate, not the frame's: a container that
-        // hands out no frame (GetWindowContext returns a null one) still heard
-        // OnUIActivate and must be told OnUIDeactivate (finding 55), so the
-        // flag follows the call, not m_frame.
-        m_inPlaceSite->OnUIActivate();
-        m_uiActive = TRUE;
-        if (m_frame)
-            m_frame->SetActiveObject(static_cast<IOleInPlaceActiveObject *>(this), L"GeoBoard");
+        // its active object. UIDeactivate undoes both.
+        make_ui_active();
         ShowWindow(m_hwnd, SW_SHOW);
         Invalidate();
         if (m_restoreFocus) {
@@ -1563,6 +1631,19 @@ class GeoCtl : public IOleObject,
 
     void Invalidate() {
         if (m_hwnd) InvalidateRect(m_hwnd, NULL, FALSE);
+    }
+
+    // Become UI-active (idempotent). The UI-active state is the site's answer
+    // to OnUIActivate, not the frame's: a container that hands out no frame
+    // (GetWindowContext returns a null one) still heard OnUIActivate and must
+    // be told OnUIDeactivate (finding 55), so the flag follows the call, not
+    // m_frame.
+    void make_ui_active() {
+        if (m_uiActive || !m_inPlaceSite) return;
+        m_inPlaceSite->OnUIActivate();
+        m_uiActive = TRUE;
+        if (m_frame)
+            m_frame->SetActiveObject(static_cast<IOleInPlaceActiveObject *>(this), L"GeoBoard");
     }
 
     // The window that hosts the control: its parent when Windows knows one,

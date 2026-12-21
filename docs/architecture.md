@@ -183,7 +183,9 @@ user gets a selection at all, so the dialog manager must not take it first,
 while the arrows stay the show's keys (next slide) until something is selected.
 `+`/`-` zoom about the centre of the client area through `zoom_about`, `0`
 calls `reset_view()`, `R` calls `reset_board()` and clears the selection, `G`
-turns a 0.5 grid on and off, `Ctrl`+arrows pan the view through `pan_view`
+turns a 0.5 grid on and off, `F` calls `fit_view()` (the circle and the four
+points inside the view with a tenth to spare; one undo step, no-op when
+already framed), `Ctrl`+arrows pan the view through `pan_view`
 (a tenth of the visible width/height, a fifth with Shift; no selection needed,
 and it takes precedence over nudging, so `Ctrl`+arrow with a selection pans
 instead of moving the point), `Esc` clears the selection, `Ctrl+Z` pops the

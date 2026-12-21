@@ -6,7 +6,51 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-56, newest first).
+the file (findings 20-58, newest first).
+
+## Fixed (verb round)
+
+### 58. DoVerb(OLEIVERB_UIACTIVATE) on an object that was already in place active answered S_OK without making it UI-active
+
+A container may UI-deactivate an object without deactivating it in place
+(`IOleInPlaceObject::UIDeactivate`, or `OLEIVERB_HIDE`'s sibling paths), then
+ask for `OLEIVERB_UIACTIVATE` (or the primary verb) again. `DoVerb` sent both
+through `ActivateInPlace`, which returns early with `S_OK` when the window
+already exists — so `m_uiActive` stayed false, the site was never told
+`OnUIActivate` again, the frame was never handed the active object, and the
+object looked UI-active to the host while it had no UI state. The control's
+keyboard path and focus restore (`m_restoreFocus`) depend on that state.
+
+- Fix: the `OnUIActivate` + `SetActiveObject` sequence moved into an
+  idempotent `make_ui_active()`, called from `ActivateInPlace` and again from
+  `DoVerb` when `ActivateInPlace` succeeded but `m_uiActive` is false. A
+  `SetActiveObject`/`OnUIActivate` pair is now told to the site once per
+  `UIDeactivate` cycle.
+- Checked: `tools\selftest.cpp` — `DoVerb(UIACTIVATE) makes an in-place active
+  object UI-active again (finding 58)` (FakeSite: `uid` → `UIDeactivate`,
+  `uiActive` back to 0, then `DoVerb(UIACTIVATE)` → `OnUIActivate` again,
+  `live` stays 1, window still alive).
+
+### 57. An unknown verb answered S_OK and a positive one did not run the primary verb
+
+`IOleObject::DoVerb` fell through to `return S_OK` for every verb it did not
+know. The OLE rule for implementers (the DoVerb reference, "Notes to
+Implementers") is: an unknown positive verb is carried out as the primary verb
+and answered `OLEOBJ_S_INVALIDVERB`; an unknown negative verb is ignored and
+answered `E_NOTIMPL`. Answering `S_OK` told a container the verb it asked for
+had been carried out, and an unknown positive verb did not even activate the
+object.
+
+- Fix: `DoVerb` now handles an unknown `verb > 0` as the primary verb (the
+  same activation `OLEIVERB_PRIMARY` does) and returns `OLEOBJ_S_INVALIDVERB`;
+  an unknown `verb < 0` answers `E_NOTIMPL`. The known verbs keep their
+  existing answers (`OLEIVERB_OPEN` → `E_NOTIMPL` since the control has no open
+  activation, `OLEIVERB_HIDE` → deactivate, `OLEIVERB_DISCARDUNDOSTATE` →
+  drop the undo history).
+- Checked: `tools\selftest.cpp` — `an unknown positive verb activates as the
+  primary with OLEOBJ_S_INVALIDVERB, a negative one answers E_NOTIMPL`
+  (`DoVerb(42)` → `OLEOBJ_S_INVALIDVERB` with the site activated, `DoVerb(-42)`
+  → `E_NOTIMPL` and the in-place state untouched).
 
 ## Fixed (view round)
 

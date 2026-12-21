@@ -75,7 +75,7 @@ public static class GeoTest {
         }
         Console.WriteLine("posted {0} x{1}", key, times);
     }
-    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52, G = 0x47, Zero = 0x30, Tab = 0x09 }
+    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52, G = 0x47, Zero = 0x30, Tab = 0x09, F = 0x46 }
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool yes);
@@ -295,6 +295,19 @@ try {
     $pres.SaveAs($i2)
     Write-Output "saved $i2 (after a second Ctrl+Z)"
 
+    # F frames the construction again. R first puts the default construction
+    # back (and hands the keyboard back to the slide), so the click gives the
+    # control the focus and F fits the default board: centre (-1.51177, -0.9),
+    # zoom 0.98891 (the view the selftest derives by hand).
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::R, 1)
+    Start-Sleep -Milliseconds 300
+    [GeoTest]::Click($hwnd, -1.6, -0.9)
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::F, 1)
+    Start-Sleep -Milliseconds 300
+    $fr = Join-Path $root 'board-fit.pptx'
+    $pres.SaveAs($fr)
+    Write-Output "saved $fr (after F)"
+
     $show.View.Exit()
     Start-Sleep -Milliseconds 800
 
@@ -329,6 +342,9 @@ try {
     Write-Output "zoom = 1.44 after Ctrl+Z: $(Find-Double $h2 1.44)"
     Write-Output "zoom is no longer 1.728 after Ctrl+Z: $(-not (Find-Double $h2 1.728))"
     Write-Output "zoom is no longer 1.44 after a second Ctrl+Z: $(-not (Find-Double $i2 1.44))"
+    Write-Output "F fits Zoom = 0.98891: $(Find-Double $fr 0.988905623350746 1e-6)"
+    Write-Output "F fits ViewCenterX = -1.51177: $(Find-Double $fr -1.5117670932 1e-6)"
+    Write-Output "F fits ViewCenterY = -0.9: $(Find-Double $fr -0.9 1e-6)"
 } finally {
     $app.Quit()
 }

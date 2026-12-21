@@ -26,6 +26,7 @@ values derived from them are read-only.
 | `Snap` | 15 | double | get/put | grid step, 0 = off; a value in [0.05, 5] is accepted, the grid is drawn and drags/nudges land on it |
 | `CanUndo` | 16 | VARIANT_BOOL | get | true while there is a change to undo |
 | `Undo` | 102 | method | call | undo the last change; `S_FALSE` (DISP_ID 102 through `IDispatch` returns `S_FALSE`) when the stack is empty |
+| `FitView` | 103 | method | call | centre and zoom the view so the circle and the four points (and E, while the line meets the circle) all fit, with a tenth to spare; one undo step, no-op when the view already frames it |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -37,7 +38,8 @@ whose centre is past 1e6 loads the default view instead.
 A slide-show user can also pan with a middle-button drag (which moves
 `ViewCenterX`/`ViewCenterY`) or with `Ctrl`+arrows (a tenth of the visible
 width or height per press, a fifth with Shift; one undo step), and zoom with
-the wheel about the cursor (which changes `Zoom`); the view is stored in the
+the wheel about the cursor (which changes `Zoom`), and `F` (or `FitView`)
+frames the construction again; the view is stored in the
 presentation (stream `GeoBoardView`) so a saved deck reopens with it, and a
 deck saved by an older build opens with the default view.
 
@@ -194,7 +196,7 @@ A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
 magnitude above 1e6 (which would overflow the radius); through `IDispatch`
 the same refusal is `DISP_E_BADPARAMCOUNT`; a view centre past 1e6 is refused
 the same way and a view stream past it loads the default view. It
-prints one line per check (145 checks) and exits non-zero if any failed.
+prints one line per check (157 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

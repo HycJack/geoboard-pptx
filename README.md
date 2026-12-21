@@ -56,7 +56,9 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - Click a point and the arrow keys move it (0.1 world units, 0.5 with Shift;
   Tab picks the next point, and works with nothing selected so a keyboard-only
   user can get a selection at all); the selected point is ringed. `+`/`-`
-  zoom, `0` resets the view, `R` resets the construction, `G` toggles a 0.5
+  zoom, `0` resets the view, `F` frames the construction (the circle and the
+  four points at the centre of the view), `R` resets the construction, `G`
+  toggles a 0.5
   grid, `Ctrl`+arrows pan the view by a tenth of it (a fifth with Shift), `Esc`
   drops the selection, `Ctrl+Z` undoes. The control's keys reach
   it through the container's `TranslateAccelerator`, so they work whether or
@@ -133,7 +135,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.25.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.26.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -211,7 +213,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 145 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 157 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the
@@ -232,7 +234,12 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   first, `OLEIVERB_HIDE`, `InPlaceDeactivate` and `Close` deactivate, and the
   site's `OnUIActivate`/`OnUIDeactivate` are balanced; and the view-centre
   bound (`ViewCenterX` 1e7 refused, a pan from 999999 still moves the view, a
-  view stream past the bound loads the default view).
+  view stream past the bound loads the default view); and `FitView` (the view
+  it centres on and the zoom it picks, all five points inside the box, a
+  second call a no-op, one undo step, a degenerate construction kept finite)
+  plus the verb rules (`DoVerb(UIACTIVATE)` on an in-place active object makes
+  it UI-active again, an unknown positive verb runs the primary and answers
+  `OLEOBJ_S_INVALIDVERB`, a negative one answers `E_NOTIMPL`).
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
   `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
 - `LoadRegTypeLib` for the LIBID resolves the control's own type library for

@@ -59,6 +59,11 @@ library GeoBoardLib
         // Declared after Snap so the existing vtable slots keep their order.
         [propget, id(16), helpstring("TRUE when Undo has something to restore")] HRESULT CanUndo([out, retval] VARIANT_BOOL *value);
         [id(102), helpstring("Undo the last change; S_FALSE when there is nothing to undo")] HRESULT Undo(void);
+        // Frame the construction: centre the view on the circle and the four
+        // points and zoom so they all fit (the line through C and D is
+        // infinite and is not framed). Declared after Undo so the existing
+        // vtable slots keep their order.
+        [id(103), helpstring("Centre and zoom the view so the construction fits")] HRESULT FitView(void);
     };
 
     [
