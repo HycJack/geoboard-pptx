@@ -199,7 +199,11 @@ already framed), `Ctrl`+arrows pan the view through `pan_view`
 (a tenth of the visible width/height, a fifth with Shift; no selection needed,
 and it takes precedence over nudging, so `Ctrl`+arrow with a selection pans
 instead of moving the point), `Esc` clears the selection, `Ctrl+Z` pops the
-undo stack (left to the host when the stack is empty).
+undo stack (left to the host when the stack is empty). A key with Ctrl or Alt
+held other than those two (`Ctrl+Z`, `Ctrl`+arrows) is left to the host as
+well (finding 60): the container's `TranslateAccelerator` runs before its own
+message loop, so Ctrl+F, Ctrl+R, Ctrl+0 or Alt+F must not be taken by the
+board.
 
 Focus: a click on a point gives the control the focus (`SetFocus`); a click
 away from the points, `R` and `Esc` (with a selection) hand it back to the

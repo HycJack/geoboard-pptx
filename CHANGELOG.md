@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.0 — 2026-12-22
+
+- Ctrl+F, Ctrl+R, Ctrl+0 and Alt+F are left to the host again: `key_command`
+  now refuses a key with Ctrl or Alt held other than `Ctrl+Z` and
+  `Ctrl`+arrows, so the container's own accelerators are no longer swallowed
+  (finding 60).
+- `tools\selftest.cpp` 169 → 172 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
+
 ## 0.27.0 — 2026-12-22
 
 - `IOleObject::Advise`/`Unadvise`/`EnumAdvise` are implemented instead of

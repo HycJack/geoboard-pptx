@@ -1059,6 +1059,13 @@ class GeoCtl : public IOleObject,
             case VK_DOWN:  pan_view(0, -pan); return true;
             }
         }
+        // A modifier the control does not use means the key belongs to the
+        // host. TranslateAccelerator is called before the host's own message
+        // loop sees the key, so taking Ctrl+F, Ctrl+R, Alt+F, Ctrl+0 and the
+        // like for this control's F/R/0 made the host's accelerators vanish
+        // (finding 60).
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000))
+            return false;
         switch (vk) {
         case VK_LEFT:
         case VK_RIGHT:

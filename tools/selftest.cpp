@@ -988,6 +988,69 @@ int main(void) {
             m.wParam = '0';
             check(ipa->TranslateAccelerator(&m) == S_FALSE, "TranslateAccelerator ignores key-up messages");
             board->ResetView();
+            // A Ctrl or Alt the control does not use hands the key back to the
+            // host (finding 60): TranslateAccelerator runs before the host's
+            // own message loop, so Ctrl+F, Ctrl+R, Ctrl+0 and Alt+F were taken
+            // for this control's F/R/0 and the host never saw them.
+            {
+                m.message = WM_KEYDOWN;
+                BYTE ks[256], oldks[256];
+                GetKeyboardState(ks);
+                memcpy(oldks, ks, sizeof ks);
+                ks[VK_CONTROL] |= 0x80;
+                ks[VK_LCONTROL] |= 0x80;
+                ks[VK_SHIFT] = 0;
+                ks[VK_LSHIFT] = 0;
+                SetKeyboardState(ks);
+                double z0 = 0, zc = 0, zr = 0, zf = 0;
+                board->put_Zoom(3.0);
+                board->put_ViewCenterX(2.0);
+                board->get_Zoom(&z0);
+                m.wParam = '0';
+                HRESULT hc0 = ipa->TranslateAccelerator(&m);
+                board->get_Zoom(&zc);
+                m.wParam = 'R';
+                HRESULT hcr = ipa->TranslateAccelerator(&m);
+                board->get_ViewCenterX(&zr);
+                m.wParam = 'F';
+                HRESULT hcf = ipa->TranslateAccelerator(&m);
+                board->get_Zoom(&zf);
+                check(hc0 == S_FALSE && hcr == S_FALSE && hcf == S_FALSE &&
+                      approx(zc, 3.0) && approx(zr, 2.0) && approx(zf, 3.0),
+                      "Ctrl+0, Ctrl+R and Ctrl+F are left to the host and change nothing here");
+                // Alt asks the same: the letters stay the host's.
+                ks[VK_CONTROL] = 0;
+                ks[VK_LCONTROL] = 0;
+                ks[VK_MENU] |= 0x80;
+                ks[VK_LMENU] |= 0x80;
+                SetKeyboardState(ks);
+                double sa = 0;
+                m.wParam = 'G';
+                HRESULT hcg = ipa->TranslateAccelerator(&m);
+                board->get_Snap(&sa);
+                check(hcg == S_FALSE && approx(sa, 0.0),
+                      "Alt+G is left to the host (no grid toggle)");
+                // Ctrl+Shift+Z is not this control's Undo either: without a
+                // modifier it is, so Ctrl alone must not be enough.
+                ks[VK_MENU] = 0;
+                ks[VK_LMENU] = 0;
+                ks[VK_CONTROL] |= 0x80;
+                ks[VK_LCONTROL] |= 0x80;
+                SetKeyboardState(ks);
+                m.wParam = 'Z';
+                board->put_B_X(2.5);
+                HRESULT hcz = ipa->TranslateAccelerator(&m);
+                double bz = 0;
+                board->get_B_X(&bz);
+                ks[VK_CONTROL] = 0;
+                ks[VK_LCONTROL] = 0;
+                SetKeyboardState(ks);
+                check(hcz == S_OK && approx(bz, 1.2),
+                      "Ctrl+Z still undoes (the one Ctrl key the control uses)");
+                SetKeyboardState(oldks);
+                board->Reset();
+                board->ResetView();
+            }
             ipa->Release();
         }
     }

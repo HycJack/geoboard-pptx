@@ -6,7 +6,28 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-59, newest first).
+the file (findings 20-60, newest first).
+
+## Fixed (key round)
+
+### 60. Ctrl+F, Ctrl+R, Ctrl+0 and Alt+F were taken by the control and never reached the host
+
+`key_command` checked Ctrl+Z and Ctrl+arrows, then fell through to the plain
+switch on `vk` — the F/R/0/G cases matched whatever modifiers were held. The
+container calls `IOleInPlaceActiveObject::TranslateAccelerator` **before** its
+own message loop processes the key, so Ctrl+F (find), Ctrl+R (reload),
+Ctrl+0 (view reset in a browser, for example) and Alt+F (menu) were consumed
+by the board and answered `S_OK`, and the container never saw its own
+accelerators. `Ctrl+Shift+Z` (redo in many hosts) also undid the board.
+
+- Fix: after the Ctrl+Z and Ctrl+arrow branches, `key_command` returns false
+  when Ctrl or Alt is held — the key goes back to the host
+  (`TranslateAccelerator` → `S_FALSE`). Shift stays the control's (it selects
+  the larger nudge/pan step and Shift+Tab walks the selection back).
+- Checked: `tools\selftest.cpp` — `Ctrl+0, Ctrl+R and Ctrl+F are left to the
+  host and change nothing here` (with `VK_CONTROL` set in the thread keyboard
+  state), `Alt+G is left to the host (no grid toggle)`, `Ctrl+Z still undoes
+  (the one Ctrl key the control uses)`; `172 checks, 0 failed` (was 169).
 
 ## Fixed (advise round)
 
