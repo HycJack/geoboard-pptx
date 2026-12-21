@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0 — 2026-12-21
+
+- InitNew puts the object back in its initial state (default construction and
+  view, snapping off, empty history, no selection, no gesture) through the
+  same start_fresh() that Load uses (finding 41).
+- Save checks Write and Commit on both streams and answers E_FAIL when
+  they fail instead of reporting a save it did not do (finding 40).
+- A middle click that does not move the view — or a pan cut short by a lost
+  capture or a modal loop — no longer marks the slide dirty or raises
+  Change("view") (finding 39).
+- 	ools\selftest.cpp 99 → 100 checks, 0 failed; scripts\smoke-test.ps1
+  re-run: every saved-storage check still True.
+
 ## 0.15.0 — 2026-12-21
 
 - Load puts the default construction in before reading the points stream, so

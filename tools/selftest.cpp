@@ -683,6 +683,25 @@ int main(void) {
                   "a points stream with NaN loads the default construction");
             bad->Release();
         }
+
+        // InitNew puts a used object back in its initial state and marks it
+        // dirty so the container saves it.
+        IStorage *fresh = scratch_storage();
+        if (fresh) {
+            board->put_A_X(4.0);
+            board->put_Zoom(2.0);
+            board->put_Snap(0.5);
+            double ia = 0, iz = 0, isn = -1;
+            VARIANT_BOOL ic = VARIANT_TRUE;
+            check(SUCCEEDED(ps->InitNew(fresh)) &&
+                  SUCCEEDED(board->get_A_X(&ia)) && approx(ia, -1.6) &&
+                  SUCCEEDED(board->get_Zoom(&iz)) && approx(iz, 1.0) &&
+                  SUCCEEDED(board->get_Snap(&isn)) && approx(isn, 0.0) &&
+                  SUCCEEDED(board->get_CanUndo(&ic)) && ic == VARIANT_FALSE &&
+                  ps->IsDirty() == S_OK,
+                  "InitNew resets the object to the default state and marks it dirty");
+            fresh->Release();
+        }
         ps->Release();
     }
 

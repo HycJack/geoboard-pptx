@@ -122,7 +122,11 @@ default view. A 24-byte view stream (three doubles, written before the grid
 existed) loads its view with the grid off. A non-finite value, a zoom outside
 `[0.25, 8]` or a grid step `snap_usable` rejects (negative, finite but below
 0.05 or above 5) in either stream is ignored, not trusted.
-`InitNew` starts the default construction and view the first time.
+`Save` checks `Write` and `Commit` on both streams and answers `E_FAIL` when
+either fails (a container that reads `S_OK` must be able to trust the deck).
+`InitNew` and `Load` both call `start_fresh()`: default construction and view,
+snapping off, empty history, no selection, no drag or pan in progress;
+`InitNew` then marks the object dirty so the container saves it.
 
 ## The view
 
@@ -179,8 +183,9 @@ with `GetGUIThreadInfo` and with the smoke test's `G` key after `R`).
 
 A gesture still in progress when the window is destroyed: `InPlaceDeactivate`
 ends a drag through `end_drag(true)` (keeping what was dragged) and drops a
-pan (`m_pan = 0`, capture released, `changed_view()`), before destroying the
-window. Otherwise a middle-button pan cut short by a slide change went on
+pan (`m_pan = 0`, capture released, `changed_view()` only when the pan really
+moved the view — `m_panPushed`), before destroying the window. Otherwise a
+middle-button pan cut short by a slide change went on
 panning the view on mouse moves with no button held after the control was
 reactivated (finding 27 in [`audit.md`](audit.md)).
 

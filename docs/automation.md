@@ -77,7 +77,9 @@ saving and reopening the deck restores the construction and the view, but a
 fresh control starts with an empty stack, and `Load` (a host loading a stored
 object into an existing instance) clears the history and the selection. A
 storage without a points stream, or one whose points are not finite, loads the
-default construction — never the points the control held before.
+default construction — never the points the control held before. `InitNew`
+puts a used object back in the same initial state (default construction and
+view, snapping off, empty history, no selection) and marks it dirty.
 
 ## Events
 
@@ -170,7 +172,7 @@ value the control already stores raises no `Change` event (the sink count stays
 put) and leaves `IsDirty` at `S_FALSE`; `DoVerb(OLEIVERB_OPEN)` answers
 `E_NOTIMPL`; `SetClientSite(NULL)` succeeds; a storage with no points stream
 and one with a `NaN` point both load the default construction. It prints one
-line per check (99 checks) and exits non-zero if any failed.
+line per check (100 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

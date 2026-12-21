@@ -1145,7 +1145,32 @@ class GeoCtl : public IOleObject,
     // IPersistStorage
     STDMETHODIMP GetClassID(CLSID *clsid) { note("GetClassID"); if (!clsid) return E_POINTER; *clsid = CLSID_GeoBoard; return S_OK; }
     STDMETHODIMP IsDirty() { note("IsDirty"); return m_dirty ? S_OK : S_FALSE; }
-    STDMETHODIMP InitNew(IStorage *) { note("InitNew"); m_dirty = TRUE; return S_OK; }
+    // A new object (InitNew) and a newly loaded one start from the same state:
+    // the default construction, the default view, snapping off, an empty undo
+    // history, no selection and no gesture in progress.
+    void start_fresh() {
+        m_board = Board();
+        m_view.cx = kViewDefaultCx;
+        m_view.cy = kViewDefaultCy;
+        m_view.zoom = kViewDefaultZoom;
+        m_snap = 0.0;
+        m_undoN = 0;
+        m_sel = -1;
+        m_drag = -1;
+        m_dragPushed = false;
+        m_pan = 0;
+        m_panPushed = false;
+    }
+    STDMETHODIMP InitNew(IStorage *) {
+        note("InitNew");
+        // OLE calls InitNew when a container creates the object; the object
+        // must leave it in its initial state, whether or not the instance was
+        // used before, and mark itself dirty so the container saves it.
+        start_fresh();
+        m_dirty = TRUE;
+        Invalidate();
+        return S_OK;
+    }
     STDMETHODIMP Load(IStorage *storage) {
         note("Load");
         if (!storage) return E_POINTER;
@@ -1154,7 +1179,7 @@ class GeoCtl : public IOleObject,
         // construction rather than keep the points of whatever the control
         // showed before (Load on an already used instance is what the self
         // test does, and what a host does when it reuses the object).
-        m_board = Board();
+        start_fresh();
         IStream *st = NULL;
         if (SUCCEEDED(storage->OpenStream(L"GeoBoard", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) && st) {
             Pt pts[4];
@@ -1171,10 +1196,6 @@ class GeoCtl : public IOleObject,
         }
         // The view lives in its own stream so a presentation saved by a build
         // without one still loads, with the default view.
-        m_view.cx = kViewDefaultCx;
-        m_view.cy = kViewDefaultCy;
-        m_view.zoom = kViewDefaultZoom;
-        m_snap = 0.0;
         st = NULL;
         if (SUCCEEDED(storage->OpenStream(L"GeoBoardView", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) && st) {
             // {cx, cy, zoom} since the view stream exists; a fourth double
@@ -1193,10 +1214,6 @@ class GeoCtl : public IOleObject,
         }
         // A load is a new starting state: the history and the selection
         // belong to the document that was there before, not to this one.
-        m_undoN = 0;
-        m_sel = -1;
-        m_dragPushed = false;
-        m_panPushed = false;
         m_dirty = FALSE;
         Invalidate();
         return S_OK;
@@ -1208,19 +1225,30 @@ class GeoCtl : public IOleObject,
         // the container can finish. The same call also follows a SaveCompleted
         // that never came, so the dirty flag is cleared here too.
         if (!storage) { m_dirty = FALSE; return S_OK; }
+        // Both streams are written and checked: a write or commit that fails
+        // must be reported, or the container believes it stored a board it did
+        // not store. The view stream is optional only when it cannot be
+        // created; once created it is part of the save.
         IStream *st = NULL;
         if (FAILED(storage->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &st)) || !st)
             return E_FAIL;
         Pt pts[4] = { m_board.A, m_board.B, m_board.C, m_board.D };
-        st->Write(pts, sizeof pts, NULL);
-        st->Commit(STGC_DEFAULT);
+        ULONG wrote = 0;
+        HRESULT whr = st->Write(pts, sizeof pts, &wrote);
+        if (SUCCEEDED(whr)) whr = st->Commit(STGC_DEFAULT);
         st->Release();
+        if (FAILED(whr) || wrote != sizeof pts) return E_FAIL;
         IStream *vs = NULL;
-        if (SUCCEEDED(storage->CreateStream(L"GeoBoardView", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &vs)) && vs) {
+        HRESULT vhr = storage->CreateStream(L"GeoBoardView", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &vs);
+        if (SUCCEEDED(vhr) && vs) {
             double v[4] = { m_view.cx, m_view.cy, m_view.zoom, m_snap };
-            vs->Write(v, sizeof v, NULL);
-            vs->Commit(STGC_DEFAULT);
+            ULONG vwrote = 0;
+            vhr = vs->Write(v, sizeof v, &vwrote);
+            if (SUCCEEDED(vhr)) vhr = vs->Commit(STGC_DEFAULT);
             vs->Release();
+            if (FAILED(vhr) || vwrote != sizeof v) return E_FAIL;
+        } else if (FAILED(vhr)) {
+            return E_FAIL;
         }
         m_dirty = FALSE;
         return S_OK;
@@ -1883,9 +1911,11 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MBUTTONUP:
         if (m_pan) {
+            bool moved = m_panPushed;
             m_pan = 0;
+            m_panPushed = false;
             if (GetCapture() == m_hwnd) ReleaseCapture();
-            changed_view();
+            if (moved) changed_view();   // a middle click without a move is no change
         }
         return 0;
     case WM_MOUSEWHEEL: {
@@ -1904,7 +1934,9 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
         end_drag(true);
-        if (m_pan) { m_pan = 0; changed_view(); }
+        // A pan that never moved the view is no change: no event, no dirty
+        // flag, no save request.
+        if (m_pan) { bool moved = m_panPushed; m_pan = 0; m_panPushed = false; if (moved) changed_view(); }
         return 0;
     // The arrow keys move the selected point; Tab moves the selection on.
     // Tab is always the control's (it is how a keyboard-only user gets a

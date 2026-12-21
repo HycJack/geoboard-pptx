@@ -6,7 +6,58 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-38, newest first).
+the file (findings 20-41, newest first).
+
+## Fixed (save/init round)
+
+### 41. InitNew left the previous state in a used object
+
+`InitNew` only set the dirty flag. OLE calls it when a container creates the
+object, and the object is supposed to be in its initial state afterwards; a
+control that had been loaded or edited before kept its construction, view,
+grid step, history and selection. `Load` had the same list of resets written
+out by hand, which is how the two drifted apart.
+
+- Fix: one `start_fresh()` helper (default construction and view, snapping
+  off, empty history, no selection, no drag or pan in progress) is called by
+  both `InitNew` and `Load`; `InitNew` still marks the object dirty.
+- Checked: `tools\selftest.cpp` — `InitNew resets the object to the default
+  state and marks it dirty` (after `put_A_X(4.0)`, `put_Zoom(2.0)` and
+  `put_Snap(0.5)`: `A_X = -1.6`, zoom `1.0`, snap off, `CanUndo` false,
+  `IsDirty` `S_OK`); `100 checks, 0 failed`.
+
+### 40. A failed write was reported as a successful save
+
+`Save` ignored the results of `Write` and `Commit` on the points stream, and
+skipped the view stream altogether when it could not be created — both while
+returning `S_OK`. A container that reads `S_OK` believes the deck holds the
+board it was never given.
+
+- Fix: `Save` checks `Write` (including the byte count) and `Commit` on both
+  streams and answers `E_FAIL` when either fails or the view stream cannot be
+  created. Only the `NULL` storage case (save for shutdown, finding 19) still
+  does nothing and succeeds.
+- Checked: `tools\selftest.cpp` — the save/load round trip through a scratch
+  storage still passes (`Save writes the board into the storage`), `100 checks,
+  0 failed`; `scripts\smoke-test.ps1` re-run: all fourteen saved-storage checks
+  `True`.
+
+### 39. A middle click without a move raised Change("view") and dirtying the slide
+
+A pan is one gesture, and `WM_MBUTTONUP` always called `changed_view()`, which
+marks the control dirty, asks the container to save and raises
+`Change("view")`. Pressing and releasing the middle button on the board
+without moving therefore made PowerPoint think the slide had changed. A pan
+interrupted by `WM_CAPTURECHANGED` / `WM_CANCELMODE` did the same.
+
+- Fix: both paths call `changed_view()` only when the pan actually moved the
+  view (`m_panPushed`, the same flag that guards the undo step), and clear it
+  when the gesture ends. The mouse-move path already set the dirty flag only
+  when the cursor position changed.
+- Checked: `tools\selftest.cpp` — `100 checks, 0 failed`; `scripts\smoke-test.ps1`
+  re-run: `saved ViewCenterX = -1 after the pan` and the slide round trip
+  `True` (a real pan still changes and saves the view).
+- Round summary: `tools\selftest.exe` → `100 checks, 0 failed` (was 99).
 
 ## Fixed (load round)
 
