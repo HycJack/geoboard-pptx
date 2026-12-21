@@ -91,7 +91,8 @@ The event source is a small `IConnectionPoint` implementation holding one
 `IDispatch*` sink. `Advise` asks the sink for `IDispatch` and answers
 `CONNECT_E_ADVISELIMIT`/`CONNECT_E_CANNOTCONNECT` as appropriate. `fire_change`
 calls `Invoke(1, …, DISPATCH_METHOD, [BSTR what])`; it is raised by
-`end_drag(true)` ("drag"), `set_coord_value` ("point") and `reset_board`
+`end_drag(true)` ("drag", only when the drag moved the point — `m_dragPushed`,
+finding 42), `set_coord_value` ("point") and `reset_board`
 ("reset"), after the state has changed and before the client is notified.
 
 ## Registration and the type library

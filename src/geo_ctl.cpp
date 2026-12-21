@@ -1479,9 +1479,14 @@ class GeoCtl : public IOleObject,
                     m_board.C.x, m_board.C.y, m_board.D.x, m_board.D.y);
             note(buf);
         }
+        bool moved = m_dragPushed;
         m_drag = -1;
+        m_dragPushed = false;
         if (GetCapture() == m_hwnd) ReleaseCapture();
-        if (notify) {
+        // A click that picked a point and let go without moving it changed
+        // nothing on the board: no Change("drag") and no save request for the
+        // selection ring alone.
+        if (notify && moved) {
             notify_view_change();
             fire_change("drag");
         }

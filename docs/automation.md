@@ -95,7 +95,8 @@ view, snapping off, empty history, no selection) and marks it dirty.
 - `"reset"` — `Reset` was called,
 - `"view"` — the view or the grid was changed by automation, the wheel, a pan
   or the `G` key,
-- `"drag"` — a drag in a slide show ended,
+- `"drag"` — a drag in a slide show moved a point and ended (a click that only
+  selects a point moves nothing: no event, and no save request to the slide),
 - `"undo"` — `Undo` or `Ctrl+Z` restored a snapshot.
 
 The event source is reachable through `IConnectionPointContainer`; the

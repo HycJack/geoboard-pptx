@@ -1,41 +1,48 @@
 # Changelog
 
+## 0.17.0 — 2026-12-21
+
+- A click that only selects a point no longer raises `Change("drag")` or asks
+  PowerPoint to save the deck: `end_drag` notifies only when the drag really
+  moved the point (finding 42).
+- `scripts\smoke-test.ps1` checks that the deck stays saved (`Saved`) after a
+  plain click and after a middle click that never moves the view, alongside its
+  fourteen saved-storage checks.
+
 ## 0.16.0 — 2026-12-21
 
-- InitNew puts the object back in its initial state (default construction and
+- `InitNew` puts the object back in its initial state (default construction and
   view, snapping off, empty history, no selection, no gesture) through the
-  same start_fresh() that Load uses (finding 41).
-- Save checks Write and Commit on both streams and answers E_FAIL when
+  same `start_fresh()` that `Load` uses (finding 41).
+- `Save` checks `Write` and `Commit` on both streams and answers `E_FAIL` when
   they fail instead of reporting a save it did not do (finding 40).
 - A middle click that does not move the view — or a pan cut short by a lost
   capture or a modal loop — no longer marks the slide dirty or raises
-  Change("view") (finding 39).
-- 	ools\selftest.cpp 99 → 100 checks, 0 failed; scripts\smoke-test.ps1
-  re-run: every saved-storage check still True.
+  `Change("view")` (finding 39).
+- `tools\selftest.cpp` 99 → 100 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: every saved-storage check still `True`.
 
 ## 0.15.0 — 2026-12-21
 
-- Load puts the default construction in before reading the points stream, so
+- `Load` puts the default construction in before reading the points stream, so
   a storage without one (or with a non-finite point) loads the default
   construction instead of keeping the points the control had before (finding
   38).
-- 	ools\selftest.cpp 97 → 99 checks, 0 failed; scripts\smoke-test.ps1
-  re-run: every saved-storage check still True.
+- `tools\selftest.cpp` 97 → 99 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: every saved-storage check still `True`.
 
 ## 0.14.0 — 2026-12-21
 
 - A write of the value already stored — a coordinate, the view, the grid, a
-  Reset on the default construction, a ResetView on the default view — no
-  longer marks the control dirty, tells the slide to save or raises Change;
-  
-udge_sel likewise does nothing (but still uses the key) when the snapped
+  `Reset` on the default construction, a `ResetView` on the default view — no
+  longer marks the control dirty, tells the slide to save or raises `Change`;
+  `nudge_sel` likewise does nothing (but still uses the key) when the snapped
   target is the point itself (finding 35).
-- SetClientSite(NULL) leaves the in-place state first, so the control's
+- `SetClientSite(NULL)` leaves the in-place state first, so the control's
   window does not outlive the site (finding 36).
-- DoVerb(OLEIVERB_OPEN) answers E_NOTIMPL instead of S_OK (finding 37).
-- 	ools\selftest.cpp 93 → 97 checks, 0 failed; scripts\smoke-test.ps1
-  re-run: every saved-storage check still True.
-
+- `DoVerb(OLEIVERB_OPEN)` answers `E_NOTIMPL` instead of `S_OK` (finding 37).
+- `tools\selftest.cpp` 93 → 97 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: every saved-storage check still `True`.
 ## 0.13.0 — 2026-12-21
 
 - `IDataObject::DAdvise`/`DUnadvise`/`EnumDAdvise` answer

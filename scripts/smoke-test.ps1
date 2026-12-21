@@ -222,6 +222,19 @@ try {
     $pres.SaveAs($du)
     Write-Output "saved $du (after Ctrl+Z on that drag)"
 
+    # A click that only selects a point changes nothing on the board, and so
+    # does a middle click that never moves the view: neither may ask PowerPoint
+    # to save the deck. The deck was just saved, so it has to stay saved.
+    Write-Output "the deck is saved before the no-op clicks: $($pres.Saved -eq -1)"
+    [GeoTest]::Click($hwnd, -1.6, -0.9)
+    Start-Sleep -Milliseconds 300
+    Write-Output "still saved after a click that only selects a point: $($pres.Saved -eq -1)"
+    [GeoTest]::PostMessage($hwnd, 0x0207, [IntPtr]0x10, [IntPtr]((250 -shl 16) -bor 300)) | Out-Null
+    Start-Sleep -Milliseconds 150
+    [GeoTest]::PostMessage($hwnd, 0x0208, [IntPtr]0, [IntPtr]((250 -shl 16) -bor 300)) | Out-Null
+    Start-Sleep -Milliseconds 300
+    Write-Output "still saved after a middle click without a move: $($pres.Saved -eq -1)"
+
     # A gesture cut short by leaving the slide: press the middle button, pan by
     # one unit of world x, switch to slide 2 and back (the button up never
     # arrives), then post bare mouse moves. The view after the return must be

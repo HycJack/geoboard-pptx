@@ -6,7 +6,31 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-41, newest first).
+the file (findings 20-42, newest first).
+
+## Fixed (click round)
+
+### 42. A click that only selected a point raised Change("drag") and asked the slide to save
+
+`end_drag(true)` ran on every left-button release that had picked a point,
+whether or not the drag moved it. It called `notify_view_change()`
+(`OnViewChange` + `IOleClientSite::SaveObject`) and raised `Change("drag")`. So
+a single click on a point — the normal way to select it for the arrow keys —
+told PowerPoint the deck had changed and made the presenter save a document
+that was identical to the one on disk.
+
+- Fix: `end_drag` keeps the decision `m_dragPushed`, the flag that already
+  guards the undo step, clears it when the gesture ends, and calls
+  `notify_view_change()` + `fire_change("drag")` only when the point really
+  moved. The selection ring still repaints (the click already invalidated the
+  window).
+- Checked: `scripts\smoke-test.ps1` saves a deck, then clicks A and reads
+  `Presentation.Saved` (`msoTrue` = -1):
+  `the deck is saved before the no-op clicks: True`,
+  `still saved after a click that only selects a point: True`,
+  `still saved after a middle click without a move: True`; the fourteen
+  saved-storage checks still all `True` (a real drag still saves).
+  `tools\selftest.exe` → `100 checks, 0 failed`.
 
 ## Fixed (save/init round)
 
