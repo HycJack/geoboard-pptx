@@ -141,7 +141,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.42.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.43.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -219,10 +219,13 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 244 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 251 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
-  per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the
+  per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`),
+  redo (`CanRedo`, `Redo`, the redo history discarded by a new change,
+  `Ctrl+Y`), and every enumerator's `Next` for a zero-item fetch answering
+  `S_FALSE` (finding 72), the
   `Change` event for a put, for `Reset` and for `Undo` through the connection
   point, and the data object's contract details (`lindex`, the `DAdvise`
   family, `SetExtent`/`GetExtent` aspects and sizes), plus a write of the value

@@ -1143,6 +1143,13 @@ int main(void) {
         if (ec) {
             CONNECTDATA data;
             ULONG fetched = 0;
+            // finding 72: a Next of zero items is S_FALSE, and two items
+            // without a fetched count is E_INVALIDARG; neither advances.
+            ULONG zf = 99;
+            check(ec->Next(0, &data, &zf) == S_FALSE && zf == 0,
+                  "EnumConnections::Next(0) fetches nothing and answers S_FALSE");
+            check(ec->Next(2, &data, NULL) == E_INVALIDARG,
+                  "EnumConnections::Next(2) without a fetched count is refused with E_INVALIDARG");
             hr = ec->Next(1, &data, &fetched);
             check(hr == S_OK && fetched == 1 && data.pUnk != NULL && data.dwCookie == cookie,
                   "EnumConnections returns the sink and its cookie");
@@ -1170,6 +1177,11 @@ int main(void) {
             if (ep) {
                 IConnectionPoint *p1 = NULL, *p2 = NULL;
                 ULONG f1 = 0, f2 = 0;
+                ULONG zf = 99;
+                check(ep->Next(0, &p1, &zf) == S_FALSE && zf == 0 && p1 == NULL,
+                      "EnumConnectionPoints::Next(0) fetches nothing and answers S_FALSE");
+                check(ep->Next(2, &p1, NULL) == E_INVALIDARG,
+                      "EnumConnectionPoints::Next(2) without a fetched count is refused with E_INVALIDARG");
                 HRESULT h1 = ep->Next(1, &p1, &f1);
                 HRESULT h2 = ep->Next(1, &p2, &f2);
                 IID iid = GUID_NULL;
@@ -1840,6 +1852,20 @@ int main(void) {
         if (fe) {
             FORMATETC got[2];
             ULONG fetched = 0;
+            // The enumerator contract details (finding 72): a Next of zero
+            // items fetches nothing and answers S_FALSE (it is not a full
+            // fetch), and a multi-item fetch without room to report how many
+            // arrived is E_INVALIDARG. Neither may advance the enumerator.
+            {
+                FORMATETC zero;
+                ULONG zf = 99;
+                HRESULT hz = fe->Next(0, &zero, &zf);
+                HRESULT h2n = fe->Next(2, got, NULL);
+                check(hz == S_FALSE && zf == 0,
+                      "EnumFormatEtc::Next(0) fetches nothing and answers S_FALSE");
+                check(h2n == E_INVALIDARG,
+                      "EnumFormatEtc::Next(2) without a fetched count is refused with E_INVALIDARG");
+            }
             HRESULT h1 = fe->Next(2, got, &fetched);
             check(h1 == S_OK && fetched == 2 &&
                   got[0].cfFormat == CF_ENHMETAFILE && got[0].tymed == TYMED_ENHMF &&
@@ -2280,6 +2306,9 @@ int main(void) {
             if (SUCCEEDED(he) && en) {
                 STATDATA sd;
                 ULONG got = 0;
+                ULONG zf = 99;
+                check(en->Next(0, &sd, &zf) == S_FALSE && zf == 0,
+                      "EnumAdvise::Next(0) fetches nothing and answers S_FALSE");
                 while (en->Next(1, &sd, &got) == S_OK && got == 1) {
                     ++listed;
                     if ((sd.pAdvSink == static_cast<IAdviseSink *>(sink1) && sd.dwConnection == cookie) ||

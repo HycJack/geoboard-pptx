@@ -6,7 +6,34 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-71, newest first).
+the file (findings 20-72, newest first).
+
+## Fixed (enumerator round)
+
+### 72. Every `IEnum*::Next` answered `S_OK` for a zero-item fetch
+
+`IEnumFORMATETC::Next`, `IEnumSTATDATA::Next` (`EnumAdvise`),
+`IEnumConnections::Next` and `IEnumConnectionPoints::Next` all computed
+`n == count ? S_OK : S_FALSE`. With `count == 0` the loop fetched nothing
+and `0 == 0` was true, so a caller that asked for zero items was told the
+request had been fulfilled (`S_OK`) instead of `S_FALSE`; the SDK's
+enumerator contract is explicit that `S_FALSE` is the answer whenever fewer
+than `celt` items are returned, and zero is always fewer.
+
+- Fix: each `Next` answers `S_FALSE` at the top when the requested count is
+  zero, after writing `*fetched = 0` if the caller supplied a count — a zero
+  fetch must still report that it fetched nothing. The enumerator position is
+  not advanced by a zero fetch, so the next real `Next` still starts at the
+  first item.
+- Also this round: `IEnumConnections::Next` and `IEnumConnectionPoints::Next`
+  now check `count > 1 && !fetched` and answer `E_INVALIDARG`, as
+  `IEnumFORMATETC` and `IEnumSTATDATA` already did.
+- Checked: `tools\selftest.cpp` (244 → 251 checks, 0 failed) — four checks,
+  one per enumerator, that `Next(0)` fetches nothing and answers `S_FALSE`
+  (run against the unpatched DLL they all four fail, `251 checks, 4 failed`),
+  and two that `Next(2)` without a fetched count is `E_INVALIDARG` for the
+  connection enumerators; the refused and empty calls do not advance the
+  enumerator. `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
 
 ## Added (redo round)
 

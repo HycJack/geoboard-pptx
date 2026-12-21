@@ -388,6 +388,7 @@ class CtlFormatEnum : public IEnumFORMATETC {
         return n > 0 ? (ULONG)n : 0;
     }
     STDMETHODIMP Next(ULONG count, FORMATETC *out, ULONG *fetched) {
+        if (count == 0) { if (fetched) *fetched = 0; return S_FALSE; }   // finding 72
         if (!out) return E_POINTER;
         if (count > 1 && !fetched) return E_INVALIDARG;
         if (fetched) *fetched = 0;
@@ -456,6 +457,7 @@ class CtlAdviseEnum : public IEnumSTATDATA {
         return n > 0 ? (ULONG)n : 0;
     }
     STDMETHODIMP Next(ULONG celt, STATDATA *rgelt, ULONG *fetched) {
+        if (celt == 0) { if (fetched) *fetched = 0; return S_FALSE; }   // finding 72
         if (!rgelt) return E_POINTER;
         if (celt > 1 && !fetched) return E_INVALIDARG;
         if (fetched) *fetched = 0;
@@ -2180,7 +2182,9 @@ class CtlConnectEnum : public IEnumConnections {
         return n > 0 ? (ULONG)n : 0;
     }
     STDMETHODIMP Next(ULONG count, CONNECTDATA *out, ULONG *fetched) {
+        if (count == 0) { if (fetched) *fetched = 0; return S_FALSE; }   // finding 72
         if (!out) return E_POINTER;
+        if (count > 1 && !fetched) return E_INVALIDARG;
         if (fetched) *fetched = 0;
         ULONG n = 0;
         while (n < count && m_next < m_count) {
@@ -2241,7 +2245,9 @@ class CtlConnPointEnum : public IEnumConnectionPoints {
         return n > 0 ? (ULONG)n : 0;
     }
     STDMETHODIMP Next(ULONG count, IConnectionPoint **out, ULONG *fetched) {
+        if (count == 0) { if (fetched) *fetched = 0; return S_FALSE; }   // finding 72
         if (!out) return E_POINTER;
+        if (count > 1 && !fetched) return E_INVALIDARG;
         if (fetched) *fetched = 0;
         ULONG n = 0;
         while (n < count && m_next < m_count) {

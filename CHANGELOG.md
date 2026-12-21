@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.43.0 — 2026-12-22
+
+- Every enumerator's `Next` now answers `S_FALSE` for a zero-item fetch
+  (finding 72): `IEnumFORMATETC`, `IEnumSTATDATA` (from `EnumAdvise`),
+  `IEnumConnections` and `IEnumConnectionPoints` returned `S_OK` because
+  `0 == 0` looked like a full fetch. The requested count is still reported
+  as `*fetched = 0`, and the position is not advanced. The two connection
+  enumerators also answer `E_INVALIDARG` for more than one item without a
+  place to report the count, like the other two.
+- `tools\selftest.cpp` 244 → 251 checks, 0 failed (the four `Next(0)` checks
+  fail against the unpatched DLL: `251 checks, 4 failed`).
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
+
 ## 0.42.0 — 2026-12-22
 
 - Redo: new read-only `CanRedo` (DISPID 18, `VARIANT_BOOL`) and method
