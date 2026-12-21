@@ -6,7 +6,31 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-66, newest first).
+the file (findings 20-67, newest first).
+
+## Fixed (view put round)
+
+### 67. A view property put from automation or the property page during a drag left the drag running
+
+`set_view_value` (`Zoom`, `ViewCenterX`, `ViewCenterY` written through
+`IGeoBoard`, `IDispatch` or the property page) pushed its own undo snapshot
+without `cancel_gesture()`, the one `push_undo` site that still did (the
+other paths were fixed in findings 62 and 64). A drag under way continued on
+the new view: the mouse went on moving the point without a snapshot, so the
+drag's continuation was not an undo step of its own.
+
+- Fix: `set_view_value` calls `cancel_gesture()` before it pushes, after the
+  no-op guard, for all three properties.
+- Checked: `tools\selftest.cpp` (inside the `FakeSite` block, after the
+  finding-64 block): `WM_LBUTTONDOWN` on A, a moving `WM_MOUSEMOVE`,
+  `put_Zoom(2.0)`, a further `WM_MOUSEMOVE`, `WM_LBUTTONUP`. The zoom applies
+  (`Zoom` reads 2.0), the further move leaves A where the drag left it (`a
+  view change through automation during a drag ends the drag (finding 67)`),
+  and two `Undo` calls take the zoom back (`Zoom` 1.0, A still at the dragged
+  value) and then the drag (`A` back to -1.6): `the automation zoom and the
+  drag are two undo steps (finding 67)`. The first check **fails without the
+  fix** (`220 checks, 1 failed`); with it `220 checks, 0 failed` (was 218).
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
 
 ## Fixed (view advice round)
 

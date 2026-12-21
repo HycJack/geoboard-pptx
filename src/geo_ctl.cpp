@@ -846,6 +846,7 @@ class GeoCtl : public IOleObject,
         if (id == DISPID_ZOOM) {
             if (v < kZoomMin || v > kZoomMax) return false;
             if (v == m_view.zoom) return true;   // nothing changed: no undo, no event
+            cancel_gesture();
             push_undo();
             m_view.zoom = v;
         } else if (id == DISPID_VIEW_CX) {
@@ -855,11 +856,13 @@ class GeoCtl : public IOleObject,
             // view by nothing at all, and the board is off screen anyway.
             if (!coord_usable(v)) return false;
             if (v == m_view.cx) return true;
+            cancel_gesture();
             push_undo();
             m_view.cx = v;
         } else if (id == DISPID_VIEW_CY) {
             if (!coord_usable(v)) return false;
             if (v == m_view.cy) return true;
+            cancel_gesture();
             push_undo();
             m_view.cy = v;
         } else {

@@ -1915,6 +1915,48 @@ int main(void) {
                 check(approx(afterU1, dragA) && approx(zoomU1, 1.0) && approx(afterU2, -1.6),
                       "a key that ends a drag is one undo step of its own (finding 64)");
             }
+            // The same for a view change made through automation or the
+            // property page while the button is down (finding 67): put_Zoom
+            // replaces the view the drag is running against, so the drag ends
+            // there; the next mouse move must not go on moving the point.
+            {
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                while (board->Undo() == S_OK) {}
+                RECT r5 = { 10, 20, 310, 220 };
+                ipo->SetObjectRects(&r5, &r5);
+                double cw = 300, ch = 200, s;
+                double sx = cw / 11.6, sy = ch / 8.6;
+                s = (sx < sy ? sx : sy) * 0.92;
+                double x0 = -5.8, x1 = 5.8, y0 = -5.0, y1 = 3.6;
+                int ax = (int)((-1.6 - x0) * s + (cw - (x1 - x0) * s) / 2 + 0.5);
+                int ay = (int)((y1 - (-0.9)) * s + (ch - (y1 - y0) * s) / 2 + 0.5);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(ax, ay));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 40, ay - 20));
+                double dragA = 0;
+                board->get_A_X(&dragA);
+                HRESULT hz = board->put_Zoom(2.0);
+                double afterPut = 0, zoomPut = 0;
+                board->get_A_X(&afterPut);
+                board->get_Zoom(&zoomPut);
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 90, ay - 60));
+                double afterMore = 0;
+                board->get_A_X(&afterMore);
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(ax + 90, ay - 60));
+                check(SUCCEEDED(hz) && approx(zoomPut, 2.0) && approx(afterPut, dragA) &&
+                      approx(afterMore, dragA),
+                      "a view change through automation during a drag ends the drag (finding 67)");
+                board->Undo();
+                double afterU1 = 0, zoomU1 = 0;
+                board->get_A_X(&afterU1);
+                board->get_Zoom(&zoomU1);
+                board->Undo();
+                double afterU2 = 0;
+                board->get_A_X(&afterU2);
+                check(approx(afterU1, dragA) && approx(zoomU1, 1.0) && approx(afterU2, -1.6),
+                      "the automation zoom and the drag are two undo steps (finding 67)");
+            }
             board->Reset();
             board->ResetView();
             { RECT r3 = { 10, 20, 310, 220 }; ipo->SetObjectRects(&r3, &r3); }

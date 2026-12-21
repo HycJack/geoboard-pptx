@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.36.0 — 2026-12-22
+
+- `Zoom`, `ViewCenterX` and `ViewCenterY` written through the interface,
+  `IDispatch` or the property page now end a drag in progress
+  (`set_view_value` calls `cancel_gesture()` before it pushes its snapshot):
+  the last `push_undo` site that missed it (finding 67).
+- `tools\selftest.cpp` 218 → 220 checks, 0 failed (the drag check fails
+  without the fix); `scripts\smoke-test.ps1` re-run: all twenty-one checks
+  `True`.
+
 ## 0.35.0 — 2026-12-22
 
 - `IViewObject::SetAdvise` takes its reference on the new sink before it
