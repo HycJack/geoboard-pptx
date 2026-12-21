@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.53.0 — 2026-12-22
+
+- The property page shows two read-only derived values under the fields: the
+  circle's `Radius` and the intersection `E` of line CD with it (`x, y` at
+  the same six significant digits as the fields, or `none` when
+  `HasIntersection` is false). They are `LTEXT` labels, so editing them is
+  impossible, they never mark the page dirty, and `Apply` writes none of them.
+- The page template grows from 140 to 152 DLU to hold the new row; the
+  `GetPageInfo` layout check now covers fourteen children.
+- `tools\selftest.cpp` 288 → 292 checks, 0 failed (four fail against the
+  0.52.0 DLL: `292 checks, 4 failed`, the labels were empty). Smoke all
+  twenty-one checks `True`.
+
 ## 0.52.0 — 2026-12-22
 
 - `IOleObject::GetUserType` now honours `dwFormOfType` (finding 81):

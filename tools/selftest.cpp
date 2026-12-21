@@ -76,6 +76,8 @@ DEFINE_GUID(IID_IPropertyPage, 0xb196b28d, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xa
 #define IDC_PROP_VCX 1010
 #define IDC_PROP_VCY 1011
 #define IDC_PROP_SNAP 1012
+#define IDC_PROP_RADIUS 1013
+#define IDC_PROP_E 1014
 
 // IGeoBoard, in IDL declaration order (a dual interface also carries the
 // IDispatch methods in front of its own).
@@ -753,6 +755,58 @@ int main(void) {
             check(SUCCEEDED(hr) && text[0] != 0 && approx(atof(text), 1.2),
                   "the activated page shows the control's B_X (1.2)");
             if (SUCCEEDED(hr) && dlg) {
+                // Round 0.53.0: the page also shows what the four points come
+                // to — the radius and the intersection E, or "none".
+                {
+                    double rad = 0;
+                    board->get_Radius(&rad);
+                    char want[64];
+                    sprintf(want, "%.6g", rad);
+                    char shown[64] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_RADIUS, shown, sizeof shown);
+                    check(shown[0] != 0 && strcmp(shown, want) == 0,
+                          "the page shows the circle's radius beside the fields (0.53.0)");
+                }
+                {
+                    double ex = 0, ey = 0;
+                    VARIANT_BOOL meets = VARIANT_FALSE;
+                    board->get_HasIntersection(&meets);
+                    char want[96];
+                    if (meets == VARIANT_TRUE) {
+                        board->get_E_X(&ex);
+                        board->get_E_Y(&ey);
+                        sprintf(want, "%.6g, %.6g", ex, ey);
+                    } else {
+                        lstrcpyA(want, "none");
+                    }
+                    char shown[96] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_E, shown, sizeof shown);
+                    check(meets == VARIANT_TRUE && shown[0] != 0 && strcmp(shown, want) == 0,
+                          "the page shows the intersection E beside the fields (0.53.0)");
+                }
+                board->put_C_X(5.0);
+                board->put_C_Y(5.0);
+                board->put_D_X(5.0);
+                board->put_D_Y(6.0);
+                page->SetObjects(1, objs);      // reloads the fields from the control
+                {
+                    char shown[96] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_E, shown, sizeof shown);
+                    VARIANT_BOOL meets = VARIANT_TRUE;
+                    board->get_HasIntersection(&meets);
+                    check(meets == VARIANT_FALSE && strcmp(shown, "none") == 0,
+                          "the page says none when the line misses the circle (0.53.0)");
+                }
+                board->Reset();
+                page->SetObjects(1, objs);
+                {
+                    char shown[96] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_E, shown, sizeof shown);
+                    check(shown[0] != 0 && strcmp(shown, "none") != 0,
+                          "moving the line back shows E again (0.53.0)");
+                }
+            }
+            if (SUCCEEDED(hr) && dlg) {
                 SetDlgItemTextA(dlg, IDC_PROP_BX, "3.5");
                 check(page->IsPageDirty() == S_OK, "editing a field makes the page dirty");
                 double bx = 0;
@@ -814,12 +868,13 @@ int main(void) {
                         page->Move(&pr);
                         RECT cr;
                         GetClientRect(dlg, &cr);
-                        static const int ids[12] = {
+                        static const int ids[14] = {
                             IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
                             IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
-                            IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP };
+                            IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP,
+                            IDC_PROP_RADIUS, IDC_PROP_E };
                         bool allIn = true;
-                        for (int i = 0; i < 12; i++) {
+                        for (int i = 0; i < 14; i++) {
                             HWND c = GetDlgItem(dlg, ids[i]);
                             RECT r;
                             if (!c || !GetWindowRect(c, &r)) { allIn = false; continue; }
@@ -827,7 +882,7 @@ int main(void) {
                             ScreenToClient(dlg, &p1);
                             if (p1.x > cr.right || p1.y > cr.bottom) allIn = false;
                         }
-                        check(allIn, "all twelve fields fit inside the page at the size GetPageInfo reports (finding 80)");
+                        check(allIn, "all twelve fields and the two derived labels fit inside the page at the size GetPageInfo reports (finding 80, 0.53.0)");
                         check(cr.right >= pr.right && cr.bottom >= pr.bottom,
                               "the page dialog's client area is the rectangle the host gave it (finding 80)");
                         if (pi2.pszTitle) CoTaskMemFree(pi2.pszTitle);

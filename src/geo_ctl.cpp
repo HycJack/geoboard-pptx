@@ -229,7 +229,7 @@ static bool clip_line(double ax, double ay, double bx, double by,
 // How many grid steps one drawn line spans (finding 78): 1 while the lines
 // both fit (at most `max` across a span of `span` world units) and are far
 // enough apart to be seen (`minpx` pixels at `scale` pixels per unit), else
-// every k-th line — the smallest k that meets both, so the grid stays a grid
+// every k-th line: the smallest k that meets both, so the grid stays a grid
 // instead of a wash or nothing.
 static int grid_stride(double span, double snap, double scale, int max, double minpx) {
     double n = span / snap;
@@ -1294,8 +1294,8 @@ class GeoCtl : public IOleObject,
         // The arguments are checked against the IDispatch contract (finding
         // 77). A count of zero and a null name in the array are invalid
         // arguments: E_INVALIDARG and nothing written, instead of E_POINTER
-        // for the zero count and E_OUTOFMEMORY — "the machine is out of
-        // memory" — for a null name, which is what DispGetIDsOfNames answered.
+        // for the zero count and E_OUTOFMEMORY - "the machine is out of
+        // memory" - for a null name, which is what DispGetIDsOfNames answered.
         // A null array pointer is still E_POINTER.
         if (!names || !ids) return E_POINTER;
         if (count == 0) return E_INVALIDARG;
@@ -2906,6 +2906,27 @@ class GeoPropPage : public IPropertyPage {
         b->get_ViewCenterX(&v); set_num(IDC_PROP_VCX, v);
         b->get_ViewCenterY(&v); set_num(IDC_PROP_VCY, v);
         b->get_Snap(&v); set_num(IDC_PROP_SNAP, v);
+        // The derived values: what the four points come to right now. They are
+        // shown, not edited (the picture's answer to "is E there, and where"),
+        // so the page is a single place to read the construction from
+        // (round 0.53.0).
+        {
+            char text[80];
+            b->get_Radius(&v);
+            sprintf(text, "%.6g", v);
+            if (m_dlg) SetDlgItemTextA(m_dlg, IDC_PROP_RADIUS, text);
+            VARIANT_BOOL meets = VARIANT_FALSE;
+            b->get_HasIntersection(&meets);
+            if (meets == VARIANT_TRUE) {
+                double ex = 0, ey = 0;
+                b->get_E_X(&ex);
+                b->get_E_Y(&ey);
+                sprintf(text, "%.6g, %.6g", ex, ey);
+            } else {
+                lstrcpyA(text, "none");
+            }
+            if (m_dlg) SetDlgItemTextA(m_dlg, IDC_PROP_E, text);
+        }
         m_loading = false;
         b->Release();
     }

@@ -129,9 +129,15 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   object for `IGeoBoard` before storing it and answers `E_NOINTERFACE` for
   one that does not have it (finding 73), so the frame can leave the page out
   rather than show one whose every `Apply` fails. The template carries
-  `DS_CONTROL` and is 140 DLU tall (`kPropDluH`): a page has no frame of its
+  `DS_CONTROL` and is 152 DLU tall (`kPropDluH`): a page has no frame of its
   own, and its fields must fit the size `PROPPAGEINFO::size` reports, because
-  the host sizes the page to exactly that (finding 80).
+  the host sizes the page to exactly that (finding 80). The bottom row holds
+  two read-only `LTEXT` labels — the circle's radius and the intersection E
+  (`x, y`, or `none` when line CD misses the circle) — filled by the same
+  `load_fields()` that fills the edit fields, from `get_Radius`,
+  `get_HasIntersection`, `get_E_X` and `get_E_Y` (0.53.0). They are outside
+  the `EN_CHANGE` range, so they never make the page dirty, and `Apply` writes
+  no value for them.
 
 ## Automation and events
 

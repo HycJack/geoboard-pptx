@@ -6,7 +6,38 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-81, newest first).
+the file (findings 20-81, newest first; feature rounds are titled `Added` and
+carry no finding number).
+
+## Added (derived values round)
+
+### The property page now shows the radius and E
+
+The page edited the four points, the view and the grid step, but two values
+it already had the data for were missing: the radius of the circle (from A
+and B) and the intersection E of line CD with it. A teacher opening the page
+could see where the points were but not what they come to — the picture has
+to be looked at for that, and `E_X`/`E_Y` are `NaN` when the line misses the
+circle, which a script had to test through `HasIntersection` first.
+
+- Change: the dialog gains two rows at the bottom — `Radius` (one
+  `LTEXT`, `%.6g`) and `E` (`x, y` at the same precision, or `none` when
+  `HasIntersection` is `VARIANT_FALSE`). The labels are read-only: they carry
+  `LTEXT`, so `WM_COMMAND` never sees an `EN_CHANGE` for them and they are
+  not in the `m_edited` range, so no `Apply` writes them. Both are filled by
+  `load_fields()`, which runs whenever the page loads its object, is
+  activated, or has just applied — the values always describe the control as
+  it is now. Reaching them needed only the existing `IGeoBoard`: `Radius`,
+  `HasIntersection`, `E_X`, `E_Y`.
+- The template grows from 140 to 152 DLU and `kPropDluH` with it, so
+  `PROPPAGEINFO::size` still contains every row; the extra rows are checked
+  against that size too.
+- Checked: `tools\selftest.cpp` (288 → 292 checks, 0 failed): the page shows
+  the radius as `Radius` reads it, shows E in the `x, y` form, says `none`
+  when C and D are moved to miss the circle, and shows E again after
+  `Reset()`. Against the 0.52.0 DLL all four fail (`292 checks, 4 failed`:
+  the labels were empty). The layout check now covers fourteen children at the
+  size `GetPageInfo` reports; smoke re-run: twenty-one checks `True`.
 
 ## Fixed (user type name round)
 

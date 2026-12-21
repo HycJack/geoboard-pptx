@@ -18,12 +18,18 @@
 #define IDC_PROP_VCX 1010
 #define IDC_PROP_VCY 1011
 #define IDC_PROP_SNAP 1012
+// Read-only labels (round 0.53.0): the radius of the circle and the
+// intersection E, shown beside the fields so the page says what the current
+// construction comes to without a script. They are LTEXT, so they send no
+// EN_CHANGE and never count as an edit.
+#define IDC_PROP_RADIUS 1013
+#define IDC_PROP_E 1014
 
 // The page dialog's size in dialog units (the template below), used to answer
-// PROPPAGEINFO::size. The height is the template's: the last row ends at 133
-// DLU, so 140 leaves a little space and the page opens fully inside it
+// PROPPAGEINFO::size. The height is the template's: the last row ends at 147
+// DLU, so 152 leaves a little space and the page opens fully inside it
 // (finding 80).
 #define kPropDluW 194
-#define kPropDluH 140
+#define kPropDluH 152
 
 #endif
