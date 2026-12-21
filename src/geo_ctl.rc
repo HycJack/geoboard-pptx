@@ -1,9 +1,10 @@
 #include <windows.h>
+#include "geo_prop.h"
 
 1 TYPELIB "GeoBoard.tlb"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,33,0,0
+FILEVERSION 0,34,0,0
 PRODUCTVERSION 0,25,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
@@ -17,15 +18,48 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "GeoBoard"
             VALUE "FileDescription", "GeoBoard ActiveX geometry control"
-            VALUE "FileVersion", "0.33.0.0"
+            VALUE "FileVersion", "0.34.0.0"
             VALUE "InternalName", "GeoBoard"
             VALUE "OriginalFilename", "GeoBoard.dll"
             VALUE "ProductName", "GeoBoard"
-            VALUE "ProductVersion", "0.33.0.0"
+            VALUE "ProductVersion", "0.34.0.0"
         END
     END
     BLOCK "VarFileInfo"
     BEGIN
         VALUE "Translation", 0x409, 1200
     END
+END
+
+// The control's property page: the four free points (X and Y each), the view
+// (zoom and centre) and the grid step. The IDs are in geo_prop.h.
+IDD_GEOPROP DIALOGEX 0, 0, 194, 132
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
+CAPTION "GeoBoard"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "Point", -1, 10, 8, 30, 8
+    LTEXT           "X", -1, 55, 8, 20, 8
+    LTEXT           "Y", -1, 111, 8, 20, 8
+    LTEXT           "A", -1, 10, 23, 12, 8
+    EDITTEXT        IDC_PROP_AX, 48, 20, 50, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_PROP_AY, 104, 20, 50, 13, ES_AUTOHSCROLL
+    LTEXT           "B", -1, 10, 39, 12, 8
+    EDITTEXT        IDC_PROP_BX, 48, 36, 50, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_PROP_BY, 104, 36, 50, 13, ES_AUTOHSCROLL
+    LTEXT           "C", -1, 10, 55, 12, 8
+    EDITTEXT        IDC_PROP_CX, 48, 52, 50, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_PROP_CY, 104, 52, 50, 13, ES_AUTOHSCROLL
+    LTEXT           "D", -1, 10, 71, 12, 8
+    EDITTEXT        IDC_PROP_DX, 48, 68, 50, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_PROP_DY, 104, 68, 50, 13, ES_AUTOHSCROLL
+    LTEXT           "Zoom", -1, 10, 91, 34, 8
+    EDITTEXT        IDC_PROP_ZOOM, 48, 88, 50, 13, ES_AUTOHSCROLL
+    LTEXT           "Centre X", -1, 10, 107, 38, 8
+    EDITTEXT        IDC_PROP_VCX, 48, 104, 50, 13, ES_AUTOHSCROLL
+    LTEXT           "Centre Y", -1, 104, 107, 38, 8
+    EDITTEXT        IDC_PROP_VCY, 144, 104, 44, 13, ES_AUTOHSCROLL
+    LTEXT           "Grid step", -1, 10, 123, 38, 8
+    EDITTEXT        IDC_PROP_SNAP, 48, 120, 50, 13, ES_AUTOHSCROLL
 END

@@ -58,6 +58,14 @@
 DEFINE_GUID(CLSID_GeoBoard, 0xa3f5b2c1, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(IID_IGeoBoard, 0xa3f5b2c3, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+// The two OLE interfaces the property page check uses (defined here so the
+// tool does not have to link uuid.lib; the values are the standard ones).
+DEFINE_GUID(IID_ISpecifyPropertyPages, 0xb196b28b, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07);
+DEFINE_GUID(IID_IPropertyPage, 0xb196b28d, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07);
+// The page dialog's field IDs, from src\geo_prop.h.
+#define IDC_PROP_AX 1001
+#define IDC_PROP_BX 1003
+#define IDC_PROP_ZOOM 1009
 
 // IGeoBoard, in IDL declaration order (a dual interface also carries the
 // IDispatch methods in front of its own).
@@ -499,6 +507,94 @@ int main(void) {
     IDispatch *disp = NULL;
     hr = board->QueryInterface(IID_IDispatch, (void **)&disp);
     check(SUCCEEDED(hr) && disp != NULL, "IDispatch is available");
+    // The property page (ISpecifyPropertyPages, finding 65): the control hands
+    // out one page class of its own, the page loads the control's values,
+    // writes them back on Apply and refuses a field it cannot keep.
+    {
+        board->Reset();
+        board->ResetView();
+        board->put_Snap(0.0);
+        ISpecifyPropertyPages *spp = NULL;
+        hr = board->QueryInterface(IID_ISpecifyPropertyPages, (void **)&spp);
+        check(SUCCEEDED(hr) && spp != NULL, "ISpecifyPropertyPages is available");
+        CAUUID pages = { 0, NULL };
+        if (spp) {
+            hr = spp->GetPages(&pages);
+            spp->Release();
+        }
+        // The page class the control names has to be creatable through the
+        // registry: the container creates it from that CLSID, not from the DLL.
+        IPropertyPage *page = NULL;
+        if (SUCCEEDED(hr) && pages.cElems == 1 && pages.pElems) {
+            hr = CoCreateInstance(pages.pElems[0], NULL, CLSCTX_INPROC_SERVER, IID_IPropertyPage,
+                                  (void **)&page);
+            CoTaskMemFree(pages.pElems);
+        }
+        check(SUCCEEDED(hr) && page != NULL,
+              "ISpecifyPropertyPages names one page whose CLSID creates an IPropertyPage");
+        if (page) {
+            PROPPAGEINFO info;
+            hr = page->GetPageInfo(&info);
+            check(SUCCEEDED(hr) && info.pszTitle && info.pszTitle[0] && info.size.cx > 0 &&
+                  info.size.cy > 0,
+                  "GetPageInfo gives a title and a size");
+            if (SUCCEEDED(hr)) {
+                if (info.pszTitle) CoTaskMemFree(info.pszTitle);
+                if (info.pszDocString) CoTaskMemFree(info.pszDocString);
+                if (info.pszHelpFile) CoTaskMemFree(info.pszHelpFile);
+            }
+            IUnknown *objs[1] = { static_cast<IGeoBoard *>(board) };
+            hr = page->SetObjects(1, objs);
+            check(SUCCEEDED(hr) && page->IsPageDirty() == S_FALSE,
+                  "SetObjects accepts the control and the loaded page is not dirty");
+            HWND parent = CreateWindowExA(0, "STATIC", "", WS_OVERLAPPEDWINDOW, 0, 0, 400, 300,
+                                          NULL, NULL, GetModuleHandleA(NULL), NULL);
+            RECT rc = { 0, 0, 320, 240 };
+            hr = parent ? page->Activate(parent, &rc, TRUE) : E_FAIL;
+            HWND dlg = SUCCEEDED(hr) ? FindWindowExA(parent, NULL, "#32770", NULL) : NULL;
+            char text[64] = "";
+            if (dlg) GetDlgItemTextA(dlg, IDC_PROP_BX, text, sizeof text);
+            check(SUCCEEDED(hr) && text[0] != 0 && approx(atof(text), 1.2),
+                  "the activated page shows the control's B_X (1.2)");
+            if (SUCCEEDED(hr) && dlg) {
+                SetDlgItemTextA(dlg, IDC_PROP_BX, "3.5");
+                check(page->IsPageDirty() == S_OK, "editing a field makes the page dirty");
+                double bx = 0;
+                hr = page->Apply();
+                board->get_B_X(&bx);
+                check(SUCCEEDED(hr) && approx(bx, 3.5),
+                      "Apply writes the edited field into the control");
+                SetDlgItemTextA(dlg, IDC_PROP_ZOOM, "100");
+                double zoom = 0, bx2 = 0;
+                board->get_Zoom(&zoom);
+                hr = page->Apply();
+                board->get_B_X(&bx2);
+                check(FAILED(hr) && approx(zoom, 1.0) && approx(bx2, 3.5),
+                      "a zoom outside the range is refused and nothing is written");
+                SetDlgItemTextA(dlg, IDC_PROP_ZOOM, "2");
+                SetDlgItemTextA(dlg, IDC_PROP_AX, "abc");
+                hr = page->Apply();
+                double z2 = 0;
+                board->get_Zoom(&z2);
+                check(FAILED(hr) && approx(z2, 1.0),
+                      "a field that is not a number is refused and nothing is written");
+                SetDlgItemTextA(dlg, IDC_PROP_AX, "-1.6");
+                SetDlgItemTextA(dlg, IDC_PROP_ZOOM, "2");
+                hr = page->Apply();
+                board->get_Zoom(&z2);
+                check(SUCCEEDED(hr) && approx(z2, 2.0) && page->IsPageDirty() == S_FALSE,
+                      "Apply with valid fields writes them and clears the dirty flag");
+            }
+            page->Deactivate();
+            if (parent) DestroyWindow(parent);
+            page->SetObjects(0, NULL);
+            page->Release();
+        }
+        board->Reset();
+        board->ResetView();
+        board->put_Snap(0.0);
+    }
+
     if (disp) {
         LPOLESTR name = (LPOLESTR)L"B_X";
         DISPID id = 0;

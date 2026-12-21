@@ -6,7 +6,50 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-64, newest first).
+the file (findings 20-65, newest first).
+
+## Fixed (property page round)
+
+### 65. The control had no property page, so PowerPoint's Properties command showed a generic sheet
+
+The control implemented no `ISpecifyPropertyPages`, and nothing answered the
+`GeoBoard` page class the container would create from that interface's CLSID.
+`Format Control` therefore had nothing of the control's own to show or edit:
+the points, the view and the grid step could only be changed by script, and
+the values were invisible to a teacher on a slide.
+
+- Fix: the control now implements `ISpecifyPropertyPages` and returns one
+  class of its own, `CLSID_GeoPropPage`
+  (`{A3F5B2C5-7D4E-4A9B-9C2D-6E1F0B3A5C7D}`), registered under `HKCU` next to
+  the control's CLSID (registers with `DllRegisterServer`, removed by
+  `DllUnregisterServer`). `DllGetClassObject` serves both classes: the class
+  factory is now created with a creator function (`make_control` /
+  `make_page`) instead of always constructing a `GeoCtl`.
+- The page (`geo_ctl.cpp`, dialog template in `geo_ctl.rc`, IDs in
+  `src/geo_prop.h` so template and code share one set): four points × (X, Y),
+  `Zoom`, `Centre X`, `Centre Y` and `Grid step`. It reads the values through
+  `IGeoBoard` when the dialog is created, writes them back on `Apply` as one
+  property put per field (so each changed field is its own undo step and
+  `Change` event), and validates every field before writing anything: a field
+  that is not a number, a zoom outside `[0.25, 8]`, a coordinate the board
+  cannot keep or a grid step `snap_usable` refuses makes `Apply` fail with
+  nothing changed. `EN_CHANGE` marks the page dirty through the page site
+  (`PROPPAGESTATUS_DIRTY`), except while the page loads the values itself.
+  `GetPageInfo` reports the title and the dialog's size in HIMETRIC.
+- Checked: `tools\selftest.cpp` (new block after the direct-property checks):
+  `ISpecifyPropertyPages` is available, its one CLSID **creates an
+  `IPropertyPage` through the registry**, `GetPageInfo` gives a title and a
+  non-zero size, `SetObjects` loads the control without making the page
+  dirty, the activated page shows the control's `B_X` (`1.2`, read back from
+  the page's own edit control), editing marks it dirty, `Apply` writes the
+  edited field into the control (`3.5`), a zoom of `100` and a field `abc` are
+  each refused with everything left as it was, and a valid `Apply` writes and
+  clears the dirty flag. The first run showed the page empty after `Activate`
+  (`207 checks, 4 failed`): `WM_INITDIALOG` arrives inside
+  `CreateDialogParam`, before `Activate` stores the dialog handle, so
+  `load_fields` was skipped; the dialog procedure now records the handle
+  before loading. With that: `207 checks, 0 failed` (was 197).
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
 
 ## Fixed (gesture round)
 
@@ -1236,8 +1279,9 @@ pan, and the EMF the slide shows was always the whole box.
 - `GetData` is only implemented for the two metafile formats PowerPoint asks
   for; `SetData`, `GetDataHere`, the `DAdvise` family and
   `EnumFormatEtc(DATADIR_SET)` stay `E_NOTIMPL`.
-- The zoom limits [0.25, 8] are fixed constants; there is no property page to
-  change them.
+- The zoom limits [0.25, 8] are fixed constants; the property page shows and
+  edits zoom, the points and the grid step, but there is still no field for
+  the limits themselves.
 - The arrow-key step (0.1 / 0.5) is a constant too; the selection is not
   shown in the EMF, only in the control window.
 - `EnumConnectionPoints` still returns one connection point; adding a second

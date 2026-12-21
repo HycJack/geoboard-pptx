@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.34.0 — 2026-12-22
+
+- The control has a property page of its own (finding 65): `ISpecifyPropertyPages`
+  returns `CLSID_GeoPropPage` (`{A3F5B2C5-…}`), registered with the control and
+  served by `DllGetClassObject` (a class factory now creates the control or the
+  page from a creator function). The page edits the four points (X and Y),
+  `Zoom`, `Centre X`, `Centre Y` and `Grid step`; it loads through `IGeoBoard`,
+  validates every field before writing (`Apply` fails with nothing changed on
+  a non-number, a zoom outside `[0.25, 8]`, an unkeepable coordinate or grid
+  step), marks itself dirty through the page site and clears the flag after a
+  successful apply.
+- New resource `src\geo_ctl.rc` dialog `IDD_GEOPROP`, IDs shared through
+  `src\geo_prop.h`.
+- `tools\selftest.cpp` 197 → 207 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
+
 ## 0.33.0 — 2026-12-22
 
 - A key or the wheel turned during a drag now ends the drag: the arrow keys,

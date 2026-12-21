@@ -29,6 +29,10 @@ DEFINE_GUID(LIBID_GeoBoardLib, 0xa3f5b2c2, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1
 DEFINE_GUID(IID_IGeoBoard, 0xa3f5b2c3, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 // {A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D}
 DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+// {A3F5B2C5-7D4E-4A9B-9C2D-6E1F0B3A5C7D} the control's property page (ISpecifyPropertyPages)
+DEFINE_GUID(CLSID_GeoPropPage, 0xa3f5b2c5, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+
+#include "geo_prop.h"
 
 // DISPIDs, matching geo_ctl.idl.
 enum {
@@ -498,6 +502,7 @@ class GeoCtl : public IOleObject,
                public IDataObject,
                public IProvideClassInfo2,
                public IConnectionPointContainer,
+               public ISpecifyPropertyPages,
                public IGeoBoard {
   public:
     GeoCtl(IUnknown *outer) : m_ref(1), m_outer(outer), m_site(NULL), m_inPlaceSite(NULL),
@@ -539,6 +544,8 @@ class GeoCtl : public IOleObject,
             *ppv = static_cast<IProvideClassInfo2 *>(this);
         else if (IsEqualIID(riid, IID_IConnectionPointContainer))
             *ppv = static_cast<IConnectionPointContainer *>(this);
+        else if (IsEqualIID(riid, IID_ISpecifyPropertyPages))
+            *ppv = static_cast<ISpecifyPropertyPages *>(this);
         else if (IsEqualIID(riid, IID_IDispatch))
             *ppv = static_cast<IDispatch *>(this);
         else if (IsEqualIID(riid, IID_IGeoBoard))
@@ -1356,6 +1363,17 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP SetPoint(long index, double x, double y) {
         return set_point((int)index, x, y) ? S_OK : E_INVALIDARG;
+    }
+    // ISpecifyPropertyPages: the control has one page of its own (the points,
+    // the view and the grid step), so a property sheet shows those values
+    // instead of an empty generic one.
+    STDMETHODIMP GetPages(CAUUID *pages) {
+        if (!pages) return E_POINTER;
+        pages->cElems = 1;
+        pages->pElems = (GUID *)CoTaskMemAlloc(sizeof(GUID));
+        if (!pages->pElems) { pages->cElems = 0; return E_OUTOFMEMORY; }
+        pages->pElems[0] = CLSID_GeoPropPage;
+        return S_OK;
     }
 
     // IProvideClassInfo2: hosts that expose a control to automation ask for
@@ -2452,11 +2470,267 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcA(m_hwnd, msg, wp, lp);
 }
 
+// ---- property page -------------------------------------------------------
+// The control's page (ISpecifyPropertyPages): the four points (X and Y each),
+// the view (zoom and centre) and the grid step in one dialog. It reads the
+// values through IGeoBoard when the dialog is created and writes them back on
+// Apply, one property put per changed field (so each changed field is its own
+// undo step and Change event, as scripting would make them). Every field is
+// validated first: a field that is not a number, a zoom outside [kZoomMin,
+// kZoomMax], a coordinate the board cannot keep, refuses the whole Apply and
+// changes nothing.
+class GeoPropPage : public IPropertyPage {
+  public:
+    GeoPropPage() : m_ref(1), m_site(NULL), m_objects(NULL), m_nObjects(0), m_dlg(NULL),
+                    m_dirty(false), m_loading(false) {
+        InterlockedIncrement(&g_objects);
+    }
+    ~GeoPropPage() {
+        if (m_dlg) { HWND d = m_dlg; m_dlg = NULL; DestroyWindow(d); }
+        drop_objects();
+        if (m_site) { m_site->Release(); m_site = NULL; }
+        InterlockedDecrement(&g_objects);
+    }
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IPropertyPage))
+            *ppv = static_cast<IPropertyPage *>(this);
+        if (*ppv) { AddRef(); return S_OK; }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&m_ref);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP SetPageSite(IPropertyPageSite *site) {
+        if (m_site) { m_site->Release(); m_site = NULL; }
+        m_site = site;
+        if (m_site) m_site->AddRef();
+        return S_OK;
+    }
+    STDMETHODIMP Activate(HWND parent, LPCRECT rc, BOOL) {
+        if (!parent || !rc) return E_POINTER;
+        if (!m_dlg) {
+            m_dlg = CreateDialogParamA(g_hinst, MAKEINTRESOURCEA(IDD_GEOPROP), parent, DlgProc,
+                                       (LPARAM)this);
+            if (!m_dlg) return E_FAIL;
+        }
+        SetWindowPos(m_dlg, NULL, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        return S_OK;
+    }
+    STDMETHODIMP Deactivate() {
+        if (m_dlg) { HWND d = m_dlg; m_dlg = NULL; DestroyWindow(d); }
+        return S_OK;
+    }
+    STDMETHODIMP GetPageInfo(PROPPAGEINFO *info) {
+        if (!info) return E_POINTER;
+        ZeroMemory(info, sizeof *info);
+        info->cb = sizeof *info;
+        info->pszTitle = clone_wide(L"GeoBoard");
+        info->pszDocString = clone_wide(L"The four points, the view and the grid step");
+        if (!info->pszTitle || !info->pszDocString) {
+            free_info(info);
+            return E_OUTOFMEMORY;
+        }
+        // PROPPAGEINFO::size is HIMETRIC: measure the dialog in pixels and
+        // convert at 96 dpi. A temporary dialog answers the dialog-unit size.
+        HWND tmp = CreateDialogParamA(g_hinst, MAKEINTRESOURCEA(IDD_GEOPROP), GetDesktopWindow(),
+                                      SizeDlgProc, 0);
+        RECT rc = { 0, 0, kPropDluW, kPropDluH };
+        if (tmp && MapDialogRect(tmp, &rc)) {
+            info->size.cx = MulDiv(rc.right, 2540, 96);
+            info->size.cy = MulDiv(rc.bottom, 2540, 96);
+        }
+        if (tmp) DestroyWindow(tmp);
+        return S_OK;
+    }
+    STDMETHODIMP SetObjects(ULONG n, IUnknown **objs) {
+        if (n && !objs) return E_POINTER;
+        drop_objects();
+        if (n) {
+            m_objects = (IUnknown **)CoTaskMemAlloc(sizeof(IUnknown *) * n);
+            if (!m_objects) return E_OUTOFMEMORY;
+            for (ULONG i = 0; i < n; i++) {
+                m_objects[i] = objs[i];
+                if (m_objects[i]) m_objects[i]->AddRef();
+            }
+            m_nObjects = n;
+        }
+        m_dirty = false;
+        load_fields();
+        return S_OK;
+    }
+    STDMETHODIMP Show(UINT cmd) {
+        if (m_dlg) ShowWindow(m_dlg, (int)cmd);
+        return S_OK;
+    }
+    STDMETHODIMP Move(LPCRECT rc) {
+        if (m_dlg && rc)
+            SetWindowPos(m_dlg, NULL, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        return S_OK;
+    }
+    STDMETHODIMP IsPageDirty() { return m_dirty ? S_OK : S_FALSE; }
+    STDMETHODIMP Apply() {
+        IGeoBoard *b = NULL;
+        if (FAILED(target(&b)) || !b) return E_FAIL;
+        static const int ids[12] = { IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
+                                     IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
+                                     IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP };
+        double v[12];
+        bool ok = m_dlg != NULL;
+        for (int i = 0; i < 12 && ok; i++) {
+            char buf[64];
+            if (!m_dlg || GetDlgItemTextA(m_dlg, ids[i], buf, sizeof buf) == 0) { ok = false; break; }
+            char *end = NULL;
+            double d = strtod(buf, &end);
+            while (end && (*end == ' ' || *end == '\t')) ++end;
+            if (end == buf || (end && *end) || !_finite(d)) ok = false;
+            else v[i] = d;
+        }
+        // The ranges the control can keep, checked before anything is written.
+        for (int i = 0; i < 8 && ok; i++)
+            if (!coord_usable(v[i])) ok = false;
+        if (ok && !(v[8] >= kZoomMin && v[8] <= kZoomMax)) ok = false;
+        if (ok && (!coord_usable(v[9]) || !coord_usable(v[10]))) ok = false;
+        if (ok && !snap_usable(v[11])) ok = false;
+        if (ok) {
+            b->put_A_X(v[0]); b->put_A_Y(v[1]);
+            b->put_B_X(v[2]); b->put_B_Y(v[3]);
+            b->put_C_X(v[4]); b->put_C_Y(v[5]);
+            b->put_D_X(v[6]); b->put_D_Y(v[7]);
+            b->put_Zoom(v[8]);
+            b->put_ViewCenterX(v[9]); b->put_ViewCenterY(v[10]);
+            b->put_Snap(v[11]);
+        }
+        b->Release();
+        if (!ok) return E_FAIL;
+        m_dirty = false;
+        load_fields();
+        if (m_site) m_site->OnStatusChange(0);
+        return S_OK;
+    }
+    STDMETHODIMP Help(LPCOLESTR) { return E_NOTIMPL; }
+    // No accelerators of its own: every key goes to the dialog.
+    STDMETHODIMP TranslateAcceleratorA(MSG *) { return S_FALSE; }
+
+  private:
+    static LPOLESTR clone_wide(const wchar_t *s) {
+        size_t n = (wcslen(s) + 1) * sizeof(wchar_t);
+        LPOLESTR p = (LPOLESTR)CoTaskMemAlloc(n);
+        if (p) memcpy(p, s, n);
+        return p;
+    }
+    static void free_info(PROPPAGEINFO *info) {
+        if (info->pszTitle) { CoTaskMemFree(info->pszTitle); info->pszTitle = NULL; }
+        if (info->pszDocString) { CoTaskMemFree(info->pszDocString); info->pszDocString = NULL; }
+    }
+    void drop_objects() {
+        if (m_objects) {
+            for (ULONG i = 0; i < m_nObjects; i++)
+                if (m_objects[i]) m_objects[i]->Release();
+            CoTaskMemFree(m_objects);
+            m_objects = NULL;
+        }
+        m_nObjects = 0;
+    }
+    HRESULT target(IGeoBoard **out) {
+        *out = NULL;
+        if (!m_objects || m_nObjects == 0 || !m_objects[0]) return E_FAIL;
+        return m_objects[0]->QueryInterface(IID_IGeoBoard, (void **)out);
+    }
+    void set_num(int id, double v) {
+        char buf[64];
+        sprintf(buf, "%.6g", v);
+        SetDlgItemTextA(m_dlg, id, buf);
+    }
+    // Show the control's current values. The edits' EN_CHANGE messages must not
+    // mark the page dirty: only what the user types does.
+    void load_fields() {
+        if (!m_dlg) return;
+        IGeoBoard *b = NULL;
+        if (FAILED(target(&b)) || !b) return;
+        m_loading = true;
+        double v = 0;
+        b->get_A_X(&v); set_num(IDC_PROP_AX, v);
+        b->get_A_Y(&v); set_num(IDC_PROP_AY, v);
+        b->get_B_X(&v); set_num(IDC_PROP_BX, v);
+        b->get_B_Y(&v); set_num(IDC_PROP_BY, v);
+        b->get_C_X(&v); set_num(IDC_PROP_CX, v);
+        b->get_C_Y(&v); set_num(IDC_PROP_CY, v);
+        b->get_D_X(&v); set_num(IDC_PROP_DX, v);
+        b->get_D_Y(&v); set_num(IDC_PROP_DY, v);
+        b->get_Zoom(&v); set_num(IDC_PROP_ZOOM, v);
+        b->get_ViewCenterX(&v); set_num(IDC_PROP_VCX, v);
+        b->get_ViewCenterY(&v); set_num(IDC_PROP_VCY, v);
+        b->get_Snap(&v); set_num(IDC_PROP_SNAP, v);
+        m_loading = false;
+        b->Release();
+    }
+    void mark_dirty() {
+        m_dirty = true;
+        if (m_site) m_site->OnStatusChange(PROPPAGESTATUS_DIRTY);
+    }
+    static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp);
+    static INT_PTR CALLBACK SizeDlgProc(HWND, UINT, WPARAM, LPARAM) { return FALSE; }
+
+    LONG m_ref;
+    IPropertyPageSite *m_site;
+    IUnknown **m_objects;
+    ULONG m_nObjects;
+    HWND m_dlg;
+    bool m_dirty;
+    bool m_loading;
+};
+
+INT_PTR CALLBACK GeoPropPage::DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
+    GeoPropPage *page = (GeoPropPage *)GetWindowLongPtrA(dlg, DWLP_USER);
+    if (msg == WM_INITDIALOG) {
+        page = (GeoPropPage *)lp;
+        SetWindowLongPtrA(dlg, DWLP_USER, (LONG_PTR)page);
+        // WM_INITDIALOG arrives inside CreateDialogParam, before Activate's
+        // m_dlg is assigned: the dialog is this page's dialog from here on, so
+        // load_fields (which writes through m_dlg) can fill it now.
+        if (page) {
+            page->m_dlg = dlg;
+            page->load_fields();
+        }
+        return TRUE;
+    }
+    if (!page) return FALSE;
+    switch (msg) {
+    case WM_COMMAND: {
+        int id = LOWORD(wp);
+        if (id >= IDC_PROP_AX && id <= IDC_PROP_SNAP && HIWORD(wp) == EN_CHANGE && !page->m_loading)
+            page->mark_dirty();
+        return TRUE;
+    }
+    case WM_NCDESTROY:
+        if (page->m_dlg == dlg) page->m_dlg = NULL;
+        return FALSE;
+    }
+    return FALSE;
+}
+
 // ---- class factory and exports -------------------------------------------
+
+// The class factory serves both classes of the DLL: the control itself and its
+// property page (finding 65). Each is made by a creator function.
+typedef IUnknown *(*MakeObject)(IUnknown *outer);
+static IUnknown *make_control(IUnknown *outer) {
+    return static_cast<IUnknown *>(static_cast<IOleObject *>(new GeoCtl(outer)));
+}
+static IUnknown *make_page(IUnknown *) {
+    return static_cast<IUnknown *>(new (std::nothrow) GeoPropPage());
+}
 
 class Factory : public IClassFactory {
   public:
-    Factory() : m_ref(1) { InterlockedIncrement(&g_objects); }
+    Factory(MakeObject make) : m_ref(1), m_make(make) { InterlockedIncrement(&g_objects); }
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
         if (!ppv) return E_POINTER;
         *ppv = NULL;
@@ -2481,6 +2755,7 @@ class Factory : public IClassFactory {
     }
   private:
     LONG m_ref;
+    MakeObject m_make;
   public:
     STDMETHODIMP CreateInstance(IUnknown *outer, REFIID riid, void **ppv) {
         note("CreateInstance entry");
@@ -2491,14 +2766,14 @@ class Factory : public IClassFactory {
             note_iid("  CreateInstance riid", riid);
         }
         if (outer) note("  outer present: aggregating");
-        GeoCtl *ctl = new GeoCtl(outer);
-        note(ctl ? "  new GeoCtl ok" : "  new GeoCtl null");
-        if (!ctl) return E_OUTOFMEMORY;
-        HRESULT hr = ctl->QueryInterface(riid, ppv);
+        IUnknown *obj = m_make ? m_make(outer) : NULL;
+        note(obj ? "  new object ok" : "  new object null");
+        if (!obj) return E_OUTOFMEMORY;
+        HRESULT hr = obj->QueryInterface(riid, ppv);
         char buf[64];
         sprintf(buf, "CreateInstance -> 0x%08lX", (unsigned long)hr);
         note(buf);
-        ctl->Release();
+        obj->Release();
         return hr;
     }
     STDMETHODIMP LockServer(BOOL lock) { note("LockServer"); if (lock) InterlockedIncrement(&g_locks); else InterlockedDecrement(&g_locks); return S_OK; }
@@ -2568,8 +2843,11 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **ppv) {
     note_iid("DllGetClassObject riid", riid);
     if (!ppv) return E_POINTER;
     *ppv = NULL;
-    if (!IsEqualCLSID(clsid, CLSID_GeoBoard)) return CLASS_E_CLASSNOTAVAILABLE;
-    Factory *f = new Factory();
+    MakeObject make = NULL;
+    if (IsEqualCLSID(clsid, CLSID_GeoBoard)) make = make_control;
+    else if (IsEqualCLSID(clsid, CLSID_GeoPropPage)) make = make_page;
+    if (!make) return CLASS_E_CLASSNOTAVAILABLE;
+    Factory *f = new Factory(make);
     if (!f) return E_OUTOFMEMORY;
     HRESULT hr = f->QueryInterface(riid, ppv);
     f->Release();                 // drop our own reference; *ppv holds one if it succeeded
@@ -2658,6 +2936,18 @@ STDAPI DllRegisterServer() {
             set_key(HKEY_CURRENT_USER, sub, NULL, dll);
         }
     }
+    // The property page class: ISpecifyPropertyPages hands its CLSID out, and
+    // the container creates it through the registry like any other object.
+    sprintf(clsid, "{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+            (unsigned long)CLSID_GeoPropPage.Data1, CLSID_GeoPropPage.Data2, CLSID_GeoPropPage.Data3,
+            CLSID_GeoPropPage.Data4[0], CLSID_GeoPropPage.Data4[1], CLSID_GeoPropPage.Data4[2],
+            CLSID_GeoPropPage.Data4[3], CLSID_GeoPropPage.Data4[4], CLSID_GeoPropPage.Data4[5],
+            CLSID_GeoPropPage.Data4[6], CLSID_GeoPropPage.Data4[7]);
+    sprintf(path, "Software\\Classes\\CLSID\\%s", clsid);
+    set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard Property Page");
+    sprintf(sub, "%s\\InprocServer32", path);
+    set_key(HKEY_CURRENT_USER, sub, NULL, dll);
+    set_key(HKEY_CURRENT_USER, sub, "ThreadingModel", "Apartment");
     return S_OK;
 }
 
@@ -2674,6 +2964,13 @@ STDAPI DllUnregisterServer() {
     sprintf(path, "Software\\Classes\\%s", kProgID);
     RegDeleteTreeA(HKEY_CURRENT_USER, path);
     sprintf(path, "Software\\Classes\\TypeLib\\%s", kLibID);
+    RegDeleteTreeA(HKEY_CURRENT_USER, path);
+    sprintf(clsid, "{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+            (unsigned long)CLSID_GeoPropPage.Data1, CLSID_GeoPropPage.Data2, CLSID_GeoPropPage.Data3,
+            CLSID_GeoPropPage.Data4[0], CLSID_GeoPropPage.Data4[1], CLSID_GeoPropPage.Data4[2],
+            CLSID_GeoPropPage.Data4[3], CLSID_GeoPropPage.Data4[4], CLSID_GeoPropPage.Data4[5],
+            CLSID_GeoPropPage.Data4[6], CLSID_GeoPropPage.Data4[7]);
+    sprintf(path, "Software\\Classes\\CLSID\\%s", clsid);
     RegDeleteTreeA(HKEY_CURRENT_USER, path);
     UnRegisterTypeLibForUser(LIBID_GeoBoardLib, 1, 0, LOCALE_NEUTRAL, SYS_WIN64);
     UnRegisterTypeLibForUser(LIBID_GeoBoardLib, 1, 0, LOCALE_NEUTRAL, SYS_WIN32);

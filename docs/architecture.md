@@ -89,6 +89,18 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   frozen (nested count, `m_frozen`); the view advice and `SaveObject` are not
   control events and still run. `OnMnemonic` answers `S_FALSE`: the control has
   no mnemonics. `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` clears the undo history.
+- `ISpecifyPropertyPages::GetPages` returns one page class of the control's own
+  (`CLSID_GeoPropPage`, `{A3F5B2C5-…}`). The container creates that class from
+  the registry, so `DllRegisterServer` writes its CLSID key too and
+  `DllGetClassObject` serves both classes: its class factory is built with a
+  creator function (`make_control` / `make_page`), not hard-wired to the
+  control. The page is an `IPropertyPage` around a dialog template
+  (`src/geo_ctl.rc` `IDD_GEOPROP`, IDs in `src/geo_prop.h`): it reads the
+  control's values through `IGeoBoard` on `Activate`, marks itself dirty
+  through the page site on an edit, validates every field before writing, and
+  writes the changed ones one property put each on `Apply` (finding 65).
+  `WM_INITDIALOG` fires inside `CreateDialogParam`, so the dialog procedure
+  records the handle before it loads the values.
 
 ## Automation and events
 
@@ -289,4 +301,7 @@ the selection once it has read the streams (finding 31).
   `IGeoBoardEvents` source, the coclass linking CLSID, LIBID and the names.
 - `src/geo_ctl.def` — exports `DllGetClassObject`, `DllCanUnloadNow`,
   `DllRegisterServer`, `DllUnregisterServer` as `PRIVATE`.
-- `src/geo_ctl.rc` — resource id 1 is the type library, plus version info.
+- `src/geo_ctl.rc` — resource id 1 is the type library, plus version info and
+  the property page dialog `IDD_GEOPROP`.
+- `src/geo_prop.h` — the page dialog's `IDD_GEOPROP` and field IDs, included
+  by both the resource script and the code so they cannot drift apart.
