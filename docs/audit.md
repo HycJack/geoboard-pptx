@@ -121,7 +121,7 @@ construction.
   methods dispatch onto the same helpers the vtable uses. A
   `IConnectionPointContainer` plus `IGeoBoardEvents::Change(BSTR)` raise
   `"point"`, `"reset"` and `"drag"` after the state has changed.
-- Checked: `tools/selftest.exe` (15 checks, 0 failed) — direct interface,
+- Checked: `tools/selftest.exe` (30 checks, 0 failed) — direct interface,
   `GetIDsOfNames`/`Invoke` put and get, an unknown name failing, the
   connection point advised and both `Change("point")` and `Change("reset")`
   received.
@@ -182,9 +182,37 @@ infinite number could be set and drawn.
   that the DISPID is one of the eight writable point properties.
 - Checked: `selftest.exe` — `put_A_X(NaN)` fails and `A_X` stays `-1.6`.
 
+### 18. The connection enumerators were `E_NOTIMPL`
+
+`IConnectionPoint::EnumConnections` and
+`IConnectionPointContainer::EnumConnectionPoints` returned `E_NOTIMPL`, which
+is legal for a container but makes advise-finding code paths fail: a host
+that walks the connection points to find the one it knows the IID of, or
+lists its connected sinks to unadvise them, got no list.
+
+- Fix: both enumerators are implemented over one-element snapshots
+  (`CtlConnectEnum`, `CtlConnPointEnum`); `Clone` copies the position, `Skip`
+  returns `S_OK` only when it stayed inside the list, and the connection
+  snapshot holds a reference on the sink so it stays valid after an unadvise.
+- Checked: `selftest.exe` — `EnumConnections` returns the advised sink and its
+  cookie, is exhausted afterwards, and its clone starts over;
+  `EnumConnectionPoints` returns exactly one point whose IID is
+  `IGeoBoardEvents`.
+
+### 19. `IPersistStorage::Save(NULL)` returned `E_POINTER`
+
+The container may call `Save` with a NULL storage (it is about to close and
+just wants the dirty flag cleared, or it is out of memory). Returning a
+failure there makes the container report the save as failed while closing.
+
+- Fix: `Save(NULL, …)` now clears the dirty flag and succeeds, as the
+  contract asks; a real save is unchanged.
+- Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
+  succeeds and `IsDirty() == S_FALSE` afterwards.
+
 ## Not changed (deliberately)
 
-- `IEnumOLEVERB`/`EnumFormatEtc` stay `E_NOTIMPL`; PowerPoint does not ask.
+- `IEnumOLEVERB` stays `E_NOTIMPL`; PowerPoint does not ask.
 - `GetData` is only implemented for the two metafile formats PowerPoint asks
   for; `SetData` stays `E_NOTIMPL`.
 - `GEOCTL_TRACE` still uses `fopen` per call; it is a debug switch, not a
@@ -202,7 +230,7 @@ infinite number could be set and drawn.
   saves `board.pptx`.
 - Slide-show drag and reopen were re-run after the fixes (see README
   "Verified").
-- Scripting round: `tools\selftest.exe` → `21 checks, 0 failed`; the CLSID
+- Scripting round: `tools\selftest.exe` → `30 checks, 0 failed`; the CLSID
   automation in a PowerShell host reads `A_X = -1.6`, sets `B_X = 2.5`,
   `Reset()` restores `B_X = 1.2`; `LoadRegTypeLib` resolves the control's
   library for all five locales tried.

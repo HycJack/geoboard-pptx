@@ -180,6 +180,53 @@ int main(void) {
               "GetConnectionInterface reports IGeoBoardEvents");
         hr = cp->Advise((IDispatch *)sink, &cookie);
         check(SUCCEEDED(hr) && cookie != 0, "sink advised");
+
+        // EnumConnections hands out the advised sink and its cookie.
+        IEnumConnections *ec = NULL;
+        check(SUCCEEDED(cp->EnumConnections(&ec)) && ec != NULL, "EnumConnections is available");
+        if (ec) {
+            CONNECTDATA data;
+            ULONG fetched = 0;
+            hr = ec->Next(1, &data, &fetched);
+            check(hr == S_OK && fetched == 1 && data.pUnk != NULL && data.dwCookie == cookie,
+                  "EnumConnections returns the sink and its cookie");
+            if (data.pUnk) data.pUnk->Release();
+            check(ec->Next(1, &data, &fetched) == S_FALSE && fetched == 0,
+                  "EnumConnections is exhausted after one item");
+            ec->Reset();
+            IEnumConnections *clone = NULL;
+            CONNECTDATA cdata;
+            ULONG cfetched = 0;
+            HRESULT ch = E_FAIL;
+            if (SUCCEEDED(ec->Clone(&clone)) && clone) ch = clone->Next(1, &cdata, &cfetched);
+            check(ch == S_OK && cfetched == 1 && cdata.pUnk != NULL,
+                  "EnumConnections::Clone starts over");
+            if (cdata.pUnk) cdata.pUnk->Release();
+            if (clone) clone->Release();
+            ec->Release();
+        }
+
+        // EnumConnectionPoints over the container: one point, then done.
+        if (cpc) {
+            IEnumConnectionPoints *ep = NULL;
+            check(SUCCEEDED(cpc->EnumConnectionPoints(&ep)) && ep != NULL,
+                  "EnumConnectionPoints is available");
+            if (ep) {
+                IConnectionPoint *p1 = NULL, *p2 = NULL;
+                ULONG f1 = 0, f2 = 0;
+                HRESULT h1 = ep->Next(1, &p1, &f1);
+                HRESULT h2 = ep->Next(1, &p2, &f2);
+                IID iid = GUID_NULL;
+                check(h1 == S_OK && f1 == 1 && p1 != NULL &&
+                      SUCCEEDED(p1->GetConnectionInterface(&iid)) && IsEqualIID(iid, IID_IGeoBoardEvents) &&
+                      h2 == S_FALSE && f2 == 0,
+                      "EnumConnectionPoints lists exactly the IGeoBoardEvents point");
+                if (p1) p1->Release();
+                if (p2) p2->Release();
+                ep->Release();
+            }
+        }
+
         DWORD second = 0;
         hr = cp->Advise((IDispatch *)sink, &second);
         check(hr == CONNECT_E_ADVISELIMIT, "a second sink is refused with CONNECT_E_ADVISELIMIT");
@@ -197,6 +244,19 @@ int main(void) {
     }
     if (cpc) cpc->Release();
     sink->Release();
+
+    // IPersistStorage: the NULL-storage save is allowed and clears the dirty
+    // flag (the container does that before closing).
+    IPersistStorage *ps = NULL;
+    hr = board->QueryInterface(IID_IPersistStorage, (void **)&ps);
+    check(SUCCEEDED(hr) && ps != NULL, "IPersistStorage is available");
+    if (ps) {
+        board->put_B_X(1.5);
+        check(ps->IsDirty() == S_OK, "IsDirty is S_OK after a change");
+        check(SUCCEEDED(ps->Save(NULL, TRUE)) && ps->IsDirty() == S_FALSE,
+              "Save(NULL) succeeds and clears the dirty flag");
+        ps->Release();
+    }
 
     board->Release();
     CoUninitialize();

@@ -53,7 +53,10 @@ rather than deleted under the caller that still holds it.
 The event source is reachable through `IConnectionPointContainer`; the
 connection point's IID is `{A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` and the
 coclass declares it `[default, source]`, so containers that use the coclass
-type information find it without asking.
+type information find it without asking. Both connection enumerators
+(`EnumConnectionPoints`, `EnumConnections`) are implemented over the single
+connection point, so a host can also find the point or its advised sink by
+listing them.
 
 ## From a script host
 
@@ -90,10 +93,11 @@ control's `IDispatch` is verified by `tools/selftest.cpp`, which goes through
 ## The self test
 
 `tools/selftest.cpp` checks the whole surface without PowerPoint: direct
-vtable calls, `IDispatch` name lookup and invoke, the refused `NaN` write, and
-the connection point (advise, a refused second sink, `Change("point")` and
-`Change("reset")` to an advised sink, unadvise). It prints one line per check
-(21 checks) and exits non-zero if any failed.
+vtable calls, `IDispatch` name lookup and invoke, the refused `NaN` write, the
+connection point (advise, a refused second sink, `Change("point")` and
+`Change("reset")` to an advised sink, unadvise, both connection enumerators)
+and `IPersistStorage` (`IsDirty`, a `Save(NULL)` that clears it). It prints
+one line per check (30 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib

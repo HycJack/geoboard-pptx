@@ -739,7 +739,11 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP Save(IStorage *storage, BOOL) {
         note("Save");
-        if (!storage) return E_POINTER;
+        // pStgSave is NULL when the container saves for a later shutdown (or
+        // is out of memory); the object must not write, and must succeed so
+        // the container can finish. The same call also follows a SaveCompleted
+        // that never came, so the dirty flag is cleared here too.
+        if (!storage) { m_dirty = FALSE; return S_OK; }
         IStream *st = NULL;
         if (FAILED(storage->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &st)) || !st)
             return E_FAIL;
@@ -965,6 +969,131 @@ class GeoCtl : public IOleObject,
     CtlEventPoint *m_evtPoint = NULL;
 };
 
+// IEnumConnections over the (at most one) connection currently advised.
+// It holds a snapshot, so it stays valid if the sink is unadvised later.
+class CtlConnectEnum : public IEnumConnections {
+  public:
+    CtlConnectEnum() : m_ref(1), m_next(0), m_count(0) {
+        m_data.pUnk = NULL;
+        m_data.dwCookie = 0;
+    }
+    ~CtlConnectEnum() { if (m_data.pUnk) m_data.pUnk->Release(); }
+    void Set(const CONNECTDATA &data) {
+        m_data = data;
+        m_count = data.pUnk ? 1 : 0;
+        m_next = 0;
+    }
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IEnumConnections)) {
+            *ppv = static_cast<IEnumConnections *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&m_ref);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP Next(ULONG count, CONNECTDATA *out, ULONG *fetched) {
+        if (!out) return E_POINTER;
+        if (fetched) *fetched = 0;
+        ULONG n = 0;
+        while (n < count && m_next < m_count) {
+            out[n++] = m_data;
+            if (m_data.pUnk) m_data.pUnk->AddRef();
+            ++m_next;
+        }
+        if (fetched) *fetched = n;
+        return n == count ? S_OK : S_FALSE;
+    }
+    STDMETHODIMP Skip(ULONG count) {
+        if (count <= m_count - m_next) { m_next += count; return S_OK; }
+        m_next = m_count;
+        return S_FALSE;
+    }
+    STDMETHODIMP Reset() { m_next = 0; return S_OK; }
+    STDMETHODIMP Clone(IEnumConnections **clone) {
+        if (!clone) return E_POINTER;
+        *clone = NULL;
+        CtlConnectEnum *c = new (std::nothrow) CtlConnectEnum();
+        if (!c) return E_OUTOFMEMORY;
+        CONNECTDATA data = m_data;
+        if (data.pUnk) data.pUnk->AddRef();
+        c->Set(data);
+        c->m_next = m_next;
+        *clone = c;
+        return S_OK;
+    }
+
+  private:
+    LONG m_ref;
+    ULONG m_next, m_count;
+    CONNECTDATA m_data;
+};
+
+// IEnumConnectionPoints over the control's single connection point.
+class CtlConnPointEnum : public IEnumConnectionPoints {
+  public:
+    explicit CtlConnPointEnum(IConnectionPoint *point) : m_ref(1), m_next(0), m_count(0) {
+        m_point = point;
+        if (m_point) { m_point->AddRef(); m_count = 1; }
+    }
+    ~CtlConnPointEnum() { if (m_point) m_point->Release(); }
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IEnumConnectionPoints)) {
+            *ppv = static_cast<IEnumConnectionPoints *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&m_ref);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP Next(ULONG count, IConnectionPoint **out, ULONG *fetched) {
+        if (!out) return E_POINTER;
+        if (fetched) *fetched = 0;
+        ULONG n = 0;
+        while (n < count && m_next < m_count) {
+            out[n++] = m_point;
+            m_point->AddRef();
+            ++m_next;
+        }
+        if (fetched) *fetched = n;
+        return n == count ? S_OK : S_FALSE;
+    }
+    STDMETHODIMP Skip(ULONG count) {
+        if (count <= m_count - m_next) { m_next += count; return S_OK; }
+        m_next = m_count;
+        return S_FALSE;
+    }
+    STDMETHODIMP Reset() { m_next = 0; return S_OK; }
+    STDMETHODIMP Clone(IEnumConnectionPoints **clone) {
+        if (!clone) return E_POINTER;
+        *clone = NULL;
+        CtlConnPointEnum *c = new (std::nothrow) CtlConnPointEnum(m_point);
+        if (!c) return E_OUTOFMEMORY;
+        c->m_next = m_next;
+        *clone = c;
+        return S_OK;
+    }
+
+  private:
+    LONG m_ref;
+    ULONG m_next, m_count;
+    IConnectionPoint *m_point;
+};
+
 // One connection point for IGeoBoardEvents. The sink is the host's IDispatch
 // (a VBA WithEvents variable or a container that asked for the events).
 class CtlEventPoint : public IConnectionPoint {
@@ -1030,7 +1159,16 @@ class CtlEventPoint : public IConnectionPoint {
     STDMETHODIMP EnumConnections(IEnumConnections **enumerator) {
         if (!enumerator) return E_POINTER;
         *enumerator = NULL;
-        return E_NOTIMPL;
+        // One connection at most: hand out a snapshot of the current sink.
+        CONNECTDATA data;
+        data.pUnk = m_sink;
+        data.dwCookie = m_cookie;
+        if (data.pUnk) data.pUnk->AddRef();
+        CtlConnectEnum *e = new (std::nothrow) CtlConnectEnum();
+        if (!e) { if (data.pUnk) data.pUnk->Release(); return E_OUTOFMEMORY; }
+        e->Set(data);
+        *enumerator = e;
+        return S_OK;
     }
     // Raise Change(what) on the connected sink. Safe with no sink. The sink is
     // held for the whole call: its Invoke may Unadvise, or the control may even
@@ -1092,7 +1230,12 @@ STDMETHODIMP GeoCtl::FindConnectionPoint(REFIID riid, IConnectionPoint **point) 
 STDMETHODIMP GeoCtl::EnumConnectionPoints(IEnumConnectionPoints **points) {
     if (!points) return E_POINTER;
     *points = NULL;
-    return E_NOTIMPL;
+    if (!m_evtPoint) m_evtPoint = new (std::nothrow) CtlEventPoint(this);
+    if (!m_evtPoint) return E_OUTOFMEMORY;
+    CtlConnPointEnum *e = new (std::nothrow) CtlConnPointEnum(m_evtPoint);
+    if (!e) return E_OUTOFMEMORY;
+    *points = e;
+    return S_OK;
 }
 
 void GeoCtl::fire_change(const char *what) {

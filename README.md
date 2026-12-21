@@ -114,7 +114,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   construction (`scripts\smoke-test.ps1` reports the drag and the saved file).
 - In Normal view, single and double clicks do not call `DoVerb`; in a slide
   show PowerPoint calls `DoVerb(-5)` and creates the control window.
-- `tools\selftest.exe`: 21 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 30 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, and the `Change` event for a put
   and for `Reset` through the connection point.
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting

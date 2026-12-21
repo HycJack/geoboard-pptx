@@ -7,6 +7,11 @@
   so `GetIDsOfNames`/`Invoke` and vtable callers both work.
 - New event source `IGeoBoardEvents::Change(what)` with `"point"`, `"reset"`
   and `"drag"`, reachable through `IConnectionPointContainer`.
+- `IConnectionPoint::EnumConnections` and
+  `IConnectionPointContainer::EnumConnectionPoints` list the one connection
+  point and its sink instead of returning `E_NOTIMPL`.
+- `IPersistStorage::Save(NULL, …)` succeeds and clears the dirty flag, as the
+  contract expects when the container closes.
 - `tools/selftest.cpp`: checks the interface, `IDispatch` and the event
   connection without PowerPoint.
 - `register.cmd` now registers the type library under the locale keys a host
