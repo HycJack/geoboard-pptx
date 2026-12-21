@@ -6,7 +6,35 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-77, newest first).
+the file (findings 20-78, newest first).
+
+## Fixed (grid drawing round)
+
+### 78. The grid was not drawn at all for a fine step in a wide view
+
+`draw_board` skipped a grid axis when `(x1 - x0) / snap` was above 400, so
+that a tiny step could not flood the drawing. Measured with a `0.05` step (the
+finest `Snap` accepts) at zoom `0.25` (the widest view): `(46.4) / 0.05 = 928`
+lines, both axes over the limit, and the picture was drawn **without any grid
+at all** — a `Draw` of 560×360 held 0 pixels of the grid colour RGB(229,232,238)
+(with a 0.5 step at zoom 1 it held 14 140). Snapping was on, drags landed on
+the grid, and the user saw no grid; `G` and a small `Snap` from a script both
+hit it.
+
+- Fix: `grid_stride(span, snap, scale, max, minpx)` chooses how many steps one
+  drawn line spans — 1 while the lines both fit (≤ 400 per axis) and are at
+  least six pixels apart, otherwise the smallest k that meets both — and the
+  grid is always drawn. A first cut that only limited the count (k = 13 at
+  0.05/zoom 0.25) drew lines 0.48 px apart because the count was per axis, not
+  per pixel: measured 148 267 grid pixels (74 % of the picture), a wash. With
+  the pixel guard the same view holds 44 638 (22 %), spaced 6 px apart.
+- Checked: `tools\selftest.cpp` (272 → 276 checks, 0 failed) draws the control
+  through `IViewObject::Draw` into a 560×360 DIB at zoom 0.25 with a 0.05 step
+  and counts grid-colour pixels: non-zero after the fix, zero before; the
+  default view with a 0.5 step still draws a grid, the 0.05/0.25 grid is
+  spaced (fewer than half the picture) and the grid off holds none. Against
+  the 0.48.0 DLL one of the four fails (`276 checks, 1 failed`). Smoke re-run:
+  twenty-one checks `True`.
 
 ## Fixed (IDispatch name lookup round)
 

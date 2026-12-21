@@ -91,7 +91,10 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - Grid snapping: press `G` in the show (or set `Snap` from a script) to turn a
   0.5-unit grid on; a grid is drawn, and every point the user drags or nudges
   lands on a grid line. `G` again turns it off. `Snap` takes any step from
-  0.05 to 5, and is stored in the presentation too.
+  0.05 to 5, and is stored in the presentation too. The grid is drawn at every
+  zoom: a step too fine to see at the current zoom is thinned (every k-th
+  line, at most 400 per axis and never closer than six pixels), so a fine
+  step neither makes the grid vanish nor turns it into a wash.
 - Undo: `Ctrl+Z` in the show, or `Undo()` / `CanUndo` from a script, takes
   back the last change to the construction, the view or the grid (32 steps);
   `Ctrl+Y` / `Ctrl+Shift+Z` or `Redo()` / `CanRedo` walks forward again, and
@@ -141,7 +144,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.48.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.49.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -219,7 +222,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 272 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 276 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`),

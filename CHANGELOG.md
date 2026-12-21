@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.49.0 — 2026-12-22
+
+- The grid is drawn at every zoom (finding 78). A step that would need more
+  than 400 lines across the view used to skip the grid completely, so `Snap =
+  0.05` at zoom `0.25` showed no grid at all although snapping was on. Lines
+  are now drawn every k-th step, at most 400 per axis and never closer than six
+  pixels apart, so the grid stays a grid.
+- `tools\selftest.cpp` 272 → 276 checks, 0 failed (one fails against the
+  0.48.0 DLL: `276 checks, 1 failed`), counting grid-colour pixels of a
+  `IViewObject::Draw` frame. Smoke all twenty-one checks `True`.
+
 ## 0.48.0 — 2026-12-22
 
 - `GetIDsOfNames` now checks its arguments against the `IDispatch` contract

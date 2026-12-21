@@ -139,6 +139,42 @@ static BYTE *emf_bits(IDataObject *data, const FORMATETC *fe, UINT *size) {
     return buf;
 }
 
+// How many pixels of one colour the control's own picture holds, rendered
+// through IViewObject::Draw into a DIB of the given size. The grid is the only
+// thing drawn in its own colour (RGB(229,232,238)), so a check can see whether
+// the grid is there at all.
+static int drawn_pixels(IViewObject *vo, int w, int h, COLORREF col) {
+    HDC screen = GetDC(NULL);
+    HDC mem = screen ? CreateCompatibleDC(screen) : NULL;
+    BITMAPINFO bi;
+    ZeroMemory(&bi, sizeof bi);
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;   // top-down, so the rows are in paint order
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = mem ? CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    int count = 0;
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        RECTL r = { 0, 0, w, h };
+        if (SUCCEEDED(vo->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, mem, &r, NULL, NULL, 0))) {
+            DWORD want = ((DWORD)GetRValue(col) << 16) | ((DWORD)GetGValue(col) << 8) |
+                         (DWORD)GetBValue(col);
+            const DWORD *px = (const DWORD *)bits;
+            for (int i = 0; i < w * h; i++)
+                if ((px[i] & 0xFFFFFF) == want) ++count;
+        }
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    if (mem) DeleteDC(mem);
+    if (screen) ReleaseDC(NULL, screen);
+    return count;
+}
+
 // A scratch IStorage backed by memory, so the persistence checks need no file.
 static IStorage *scratch_storage() {
     ILockBytes *lb = NULL;
@@ -1614,6 +1650,39 @@ int main(void) {
           "Snap 0.01, 6, NaN and -1 are refused and leave 0.5");
     check(SUCCEEDED(board->put_Snap(0.0)) && SUCCEEDED(board->get_Snap(&snap)) && approx(snap, 0.0),
           "Snap = 0 turns snapping off");
+
+    // The grid is drawn at any zoom (finding 78): when the view would need more
+    // than 400 lines at the grid step the whole grid was skipped, so a 0.05
+    // step at zoom 0.25 (the finest step in the widest view: 928 lines) showed
+    // no grid at all, though snapping was on and the drags landed on it. The
+    // grid is now drawn at every k-th line so it stays a grid instead of a
+    // wash or nothing.
+    {
+        IViewObject *vo3 = NULL;
+        if (SUCCEEDED(board->QueryInterface(IID_IViewObject, (void **)&vo3)) && vo3) {
+            const int GW = 560, GH = 360;
+            const COLORREF gridcol = RGB(229, 232, 238);
+            board->put_Zoom(1.0);
+            board->put_ViewCenterX(0.0);
+            board->put_ViewCenterY(-0.7);
+            board->put_Snap(0.5);
+            int n0 = drawn_pixels(vo3, GW, GH, gridcol);
+            check(n0 > 0, "the grid is drawn at the default view with a 0.5 step");
+            board->put_Zoom(0.25);
+            board->put_Snap(0.05);
+            int n1 = drawn_pixels(vo3, GW, GH, gridcol);
+            check(n1 > 0, "the grid is still drawn at zoom 0.25 with a 0.05 step (finding 78)");
+            // and it is drawn as a grid: every 13th line (6 px apart), not a
+            // wash over the whole picture
+            check(n1 < GW * GH / 2, "the grid at 0.05 in the wide view is spaced, not a wash (finding 78)");
+            board->put_Snap(0.0);
+            int n2 = drawn_pixels(vo3, GW, GH, gridcol);
+            check(n2 == 0, "with the grid off the picture holds no grid-colour pixel (finding 78)");
+            vo3->Release();
+            board->ResetView();
+            board->put_Snap(0.0);
+        }
+    }
 
     // TranslateAccelerator: the container hands the control each key it is
     // about to process. The control's own keys are consumed, the rest left

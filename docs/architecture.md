@@ -22,10 +22,14 @@ The view (`make_view`) maps a fixed world box (`x` in [-5.8, 5.8], `y` in
 stock brushes, a Segoe UI label font. It is used for three things: the screen
 (`WM_PAINT` through an off-screen bitmap), `IViewObject2::Draw`, and the EMF
 PowerPoint asks for. `draw_board` also takes the grid step `snap`: when it is
-non-zero a light grid at that step is drawn behind the construction (at most
-400 lines per axis, so a tiny step or a deep zoom cannot flood the drawing).
-Every caller passes `m_snap`, so the screen, the metafile and the slide
-picture agree.
+non-zero a light grid at that step is drawn behind the construction. It is
+drawn at every zoom (finding 78): `grid_stride` picks how many steps one line
+spans, so there are at most 400 lines per axis and none closer than six pixels
+(`0.05` at zoom `0.25` is 0.48 px per line, a wash if drawn step by step). A
+step that would need more lines than that used to skip the whole grid, so the
+finest step in the widest view showed no grid although snapping was on. Every
+caller passes `m_snap`, so the screen, the metafile and the slide picture
+agree.
 
 ## The COM contract Office actually uses
 

@@ -226,6 +226,22 @@ static bool clip_line(double ax, double ay, double bx, double by,
     return true;
 }
 
+// How many grid steps one drawn line spans (finding 78): 1 while the lines
+// both fit (at most `max` across a span of `span` world units) and are far
+// enough apart to be seen (`minpx` pixels at `scale` pixels per unit), else
+// every k-th line — the smallest k that meets both, so the grid stays a grid
+// instead of a wash or nothing.
+static int grid_stride(double span, double snap, double scale, int max, double minpx) {
+    double n = span / snap;
+    int k = 1;
+    if (n > max) k = (int)ceil(n / max);
+    if (scale > 0 && snap * scale < minpx) {
+        int kp = (int)ceil(minpx / (snap * scale));
+        if (kp > k) k = kp;
+    }
+    return k < 1 ? 1 : k;
+}
+
 static void draw_board(const Board &b, const ViewState &vs, int sel, double snap, HDC dc, int w, int h) {
     View v = make_view(w, h, vs);
     RECT all = { 0, 0, w, h };
@@ -236,15 +252,20 @@ static void draw_board(const Board &b, const ViewState &vs, int sel, double snap
     if (snap > 0) {
         HPEN gpen = CreatePen(PS_SOLID, 1, RGB(229, 232, 238));
         HGDIOBJ gold = SelectObject(dc, gpen);
-        double nx = (v.x1 - v.x0) / snap, ny = (v.y1 - v.y0) / snap;
-        if (nx <= 400) {
-            double x = ceil(v.x0 / snap) * snap;
-            for (; x <= v.x1 + 1e-9; x += snap) stroke_line(dc, v, x, v.y0, x, v.y1);
-        }
-        if (ny <= 400) {
-            double y = ceil(v.y0 / snap) * snap;
-            for (; y <= v.y1 + 1e-9; y += snap) stroke_line(dc, v, v.x0, y, v.x1, y);
-        }
+        // The grid is drawn at any zoom (finding 78): a step that would need
+        // more than 400 lines across the view was skipped altogether, so the
+        // finest step (0.05) at the widest view (zoom 0.25: 928 lines) showed
+        // no grid at all although snapping was on and the drags landed on it.
+        // Every k-th line is drawn instead, and never closer than six pixels
+        // apart (0.05 at zoom 0.25 is 0.48 px per line, a wash if drawn).
+        static const int kGridMax = 400;
+        static const double kGridMinPx = 6.0;
+        double stepx = snap * grid_stride(v.x1 - v.x0, snap, v.s, kGridMax, kGridMinPx);
+        double stepy = snap * grid_stride(v.y1 - v.y0, snap, v.s, kGridMax, kGridMinPx);
+        double x = ceil(v.x0 / stepx) * stepx;
+        for (; x <= v.x1 + 1e-9; x += stepx) stroke_line(dc, v, x, v.y0, x, v.y1);
+        double y = ceil(v.y0 / stepy) * stepy;
+        for (; y <= v.y1 + 1e-9; y += stepy) stroke_line(dc, v, v.x0, y, v.x1, y);
         SelectObject(dc, gold);
         DeleteObject(gpen);
     }
