@@ -121,7 +121,7 @@ construction.
   methods dispatch onto the same helpers the vtable uses. A
   `IConnectionPointContainer` plus `IGeoBoardEvents::Change(BSTR)` raise
   `"point"`, `"reset"` and `"drag"` after the state has changed.
-- Checked: `tools/selftest.exe` (47 checks, 0 failed) — direct interface,
+- Checked: `tools/selftest.exe` (30 checks, 0 failed) — direct interface,
   `GetIDsOfNames`/`Invoke` put and get, an unknown name failing, the
   connection point advised and both `Change("point")` and `Change("reset")`
   received.
@@ -210,6 +210,33 @@ failure there makes the container report the save as failed while closing.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
 
+## Fixed (data-object round)
+
+### 23. The data object refused to say what formats it serves
+
+`EnumFormatEtc` returned `E_NOTIMPL` on both directions and
+`GetCanonicalFormatEtc` returned `E_NOTIMPL` with only `ptd` cleared. A
+container that discovers formats by enumerating them (the documented
+`IDataObject` route, and what clipboard and drag-drop code uses) could not
+learn that the control offers an EMF and a metafile picture; the
+`GetCanonicalFormatEtc` result was also missing its documented
+`DATA_S_SAMEFORMATETC` / `S_OK` results.
+
+- Fix: `CtlFormatEnum` implements `IEnumFORMATETC` over the two formats
+  `GetData` serves (`CF_ENHMETAFILE`/`TYMED_ENHMF`, then
+  `CF_METAFILEPICT`/`TYMED_MFPICT`, `DVASPECT_CONTENT`, `lindex -1`,
+  `ptd NULL`) with `Next` (which refuses `celt > 1` and a NULL `fetched`),
+  `Skip`, `Reset` and `Clone`; `EnumFormatEtc(DATADIR_GET)` returns it,
+  `DATADIR_SET` stays `E_NOTIMPL`. `GetCanonicalFormatEtc` copies the
+  request, clears `ptd`, and returns `S_OK` (`DATA_S_SAMEFORMATETC` when the
+  request named a device).
+- Checked: `tools\selftest.exe` (56 checks, 0 failed) — `QueryGetData` on
+  both metafile formats and `CF_BITMAP` refused, the enumerator listing EMF
+  then WMF, exhaustion, `Reset`, `Clone` continuing at the same place,
+  `DATADIR_SET` refused, and both `GetCanonicalFormatEtc` results. The
+  PowerPoint smoke test was re-run after the change and still inserts,
+  drags, nudges, zooms and saves.
+
 ## Fixed (keyboard rounds)
 
 ### 22. Zoom and reset were mouse-only
@@ -273,7 +300,8 @@ pan, and the EMF the slide shows was always the whole box.
 
 - `IEnumOLEVERB` stays `E_NOTIMPL`; PowerPoint does not ask.
 - `GetData` is only implemented for the two metafile formats PowerPoint asks
-  for; `SetData` stays `E_NOTIMPL`.
+  for; `SetData`, `GetDataHere`, the `DAdvise` family and
+  `EnumFormatEtc(DATADIR_SET)` stay `E_NOTIMPL`.
 - The zoom limits [0.25, 8] are fixed constants; there is no property page to
   change them.
 - The arrow-key step (0.1 / 0.5) is a constant too; the selection is not
@@ -297,7 +325,7 @@ pan, and the EMF the slide shows was always the whole box.
   "Verified").
 - View round: a posted WM_MOUSEWHEEL in a slide show left `zoom = 1.2` in the
   saved deck's `GeoBoardView` stream; `selftest.exe` → `47 checks, 0 failed`.
-- Scripting round: `tools\selftest.exe` → `47 checks, 0 failed`; the CLSID
+- Scripting round: `tools\selftest.exe` → `30 checks, 0 failed`; the CLSID
   automation in a PowerShell host reads `A_X = -1.6`, sets `B_X = 2.5`,
   `Reset()` restores `B_X = 1.2`; `LoadRegTypeLib` resolves the control's
   library for all five locales tried.

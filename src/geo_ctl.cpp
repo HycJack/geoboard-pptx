@@ -275,6 +275,72 @@ struct IGeoBoard : public IDispatch {
 class GeoCtl;
 class CtlEventPoint;
 
+// IEnumFORMATETC over the two formats GetData serves: the enhanced metafile
+// PowerPoint draws the slide from, and the metafile picture a classic
+// container asks for. It is a snapshot of two constants and keeps no pointer
+// into the control, so it stays valid after the control is gone.
+class CtlFormatEnum : public IEnumFORMATETC {
+  public:
+    CtlFormatEnum() : m_ref(1), m_next(0) {}
+    static FORMATETC FormatAt(ULONG i) {
+        FORMATETC f;
+        ZeroMemory(&f, sizeof f);
+        f.cfFormat = (CLIPFORMAT)(i == 0 ? CF_ENHMETAFILE : CF_METAFILEPICT);
+        f.ptd = NULL;
+        f.dwAspect = DVASPECT_CONTENT;
+        f.lindex = -1;
+        f.tymed = (DWORD)(i == 0 ? TYMED_ENHMF : TYMED_MFPICT);
+        return f;
+    }
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IEnumFORMATETC)) {
+            *ppv = static_cast<IEnumFORMATETC *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&m_ref);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP Next(ULONG count, FORMATETC *out, ULONG *fetched) {
+        if (!out) return E_POINTER;
+        if (count > 1 && !fetched) return E_INVALIDARG;
+        if (fetched) *fetched = 0;
+        ULONG n = 0;
+        while (n < count && m_next < 2) {
+            out[n++] = FormatAt(m_next);
+            ++m_next;
+        }
+        if (fetched) *fetched = n;
+        return n == count ? S_OK : S_FALSE;
+    }
+    STDMETHODIMP Skip(ULONG count) {
+        if (count <= 2 - m_next) { m_next += count; return S_OK; }
+        m_next = 2;
+        return S_FALSE;
+    }
+    STDMETHODIMP Reset() { m_next = 0; return S_OK; }
+    STDMETHODIMP Clone(IEnumFORMATETC **clone) {
+        if (!clone) return E_POINTER;
+        *clone = NULL;
+        CtlFormatEnum *c = new (std::nothrow) CtlFormatEnum();
+        if (!c) return E_OUTOFMEMORY;
+        c->m_next = m_next;
+        *clone = c;
+        return S_OK;
+    }
+
+  private:
+    LONG m_ref;
+    ULONG m_next;
+};
+
 class GeoCtl : public IOleObject,
                public IOleControl,
                public IOleInPlaceObject,
@@ -994,9 +1060,25 @@ class GeoCtl : public IOleObject,
             return S_OK;
         return DV_E_FORMATETC;
     }
-    STDMETHODIMP GetCanonicalFormatEtc(FORMATETC *, FORMATETC *out) { if (out) out->ptd = NULL; return E_NOTIMPL; }
+    STDMETHODIMP GetCanonicalFormatEtc(FORMATETC *fmt, FORMATETC *out) {
+        if (!out) return E_POINTER;
+        ZeroMemory(out, sizeof *out);
+        if (!fmt) return E_POINTER;
+        *out = *fmt;
+        out->ptd = NULL;
+        return fmt->ptd ? DATA_S_SAMEFORMATETC : S_OK;
+    }
     STDMETHODIMP SetData(FORMATETC *, STGMEDIUM *, BOOL) { return E_NOTIMPL; }
-    STDMETHODIMP EnumFormatEtc(DWORD, IEnumFORMATETC **out) { note("EnumFormatEtc"); if (out) *out = NULL; return E_NOTIMPL; }
+    STDMETHODIMP EnumFormatEtc(DWORD direction, IEnumFORMATETC **out) {
+        note("EnumFormatEtc");
+        if (!out) return E_POINTER;
+        *out = NULL;
+        if (direction != DATADIR_GET) return E_NOTIMPL;
+        CtlFormatEnum *e = new (std::nothrow) CtlFormatEnum();
+        if (!e) return E_OUTOFMEMORY;
+        *out = e;
+        return S_OK;
+    }
     STDMETHODIMP DAdvise(FORMATETC *, DWORD, IAdviseSink *, DWORD *) { return E_NOTIMPL; }
     STDMETHODIMP DUnadvise(DWORD) { return E_NOTIMPL; }
     STDMETHODIMP EnumDAdvise(IEnumSTATDATA **out) { if (out) *out = NULL; return E_NOTIMPL; }

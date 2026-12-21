@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 — 2026-12-21
+
+- `IDataObject::EnumFormatEtc(DATADIR_GET)` now lists the two formats
+  `GetData` serves (EMF, then metafile picture) through an `IEnumFORMATETC`
+  with `Next`/`Skip`/`Reset`/`Clone`; `GetCanonicalFormatEtc` returns the
+  canonical form with `S_OK` or `DATA_S_SAMEFORMATETC` instead of
+  `E_NOTIMPL`.
+- `tools\selftest.cpp` now has 56 checks, adding the data-object formats.
+
 ## 0.6.0 — 2026-12-21
 
 - `docs/screenshot.png`: the control as it appears in a slide show, captured

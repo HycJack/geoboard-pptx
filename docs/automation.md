@@ -107,15 +107,18 @@ control's `IDispatch` is verified by `tools/selftest.cpp`, which goes through
 ## The self test
 
 `tools/selftest.cpp` checks the whole surface without PowerPoint: direct
-vtable calls, `IDispatch` name lookup and invoke, the refused `NaN` write, the
-connection point (advise, a refused second sink, `Change("point")` and
-`Change("reset")` to an advised sink, unadvise, both connection enumerators)
-and `IPersistStorage` (`IsDirty`, a `Save(NULL)` that clears it). It prints
-one line per check (47 checks) and exits non-zero if any failed.
+vtable calls, `IDispatch` name lookup and invoke, the refused `NaN` write,
+the view (defaults, set, out-of-range zoom refused, `ResetView`, a
+save/load round-trip through a scratch `IStorage`, a points-only storage
+from an older build), the connection point (advise, a refused second sink,
+`Change("point")`, `Change("reset")` and `Change("view")` to an advised
+sink, unadvise, both connection enumerators), `IPersistStorage` (`IsDirty`,
+a `Save(NULL)` that clears it) and `IDataObject` (`QueryGetData`,
+`EnumFormatEtc` with its `Reset`/`Clone`, `GetCanonicalFormatEtc`, and the
+EMF changing with the zoom). It prints one line per check (56 checks) and
+exits non-zero if any failed.
 
 ```
-cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib
+cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
 selftest.exe
 ```
-
-It prints one line per check and exits non-zero if any failed.

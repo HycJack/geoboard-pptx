@@ -10,7 +10,9 @@
 //      argument; both connection enumerators list the one point and sink;
 //   4. IPersistStorage saves and loads the points and the view (a points-only
 //      storage loads with the default view), and the EMF the control hands to
-//      the slide changes with the view.
+//      the slide changes with the view;
+//   5. IDataObject says what formats it serves: QueryGetData,
+//      EnumFormatEtc (with Skip/Reset/Clone) and GetCanonicalFormatEtc.
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
 //   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
@@ -405,6 +407,58 @@ int main(void) {
         if (b2) free(b2);
         board->ResetView();
         data->Release();
+    }
+
+    // QueryGetData / EnumFormatEtc / GetCanonicalFormatEtc: what the control
+    // says it can hand out, and the canonical form of a request.
+    IDataObject *d2 = NULL;
+    hr = board->QueryInterface(IID_IDataObject, (void **)&d2);
+    if (SUCCEEDED(hr) && d2) {
+        FORMATETC emf = { (CLIPFORMAT)CF_ENHMETAFILE, NULL, DVASPECT_CONTENT, -1, TYMED_ENHMF };
+        FORMATETC wmf = { (CLIPFORMAT)CF_METAFILEPICT, NULL, DVASPECT_CONTENT, -1, TYMED_MFPICT };
+        FORMATETC bmp = { (CLIPFORMAT)CF_BITMAP, NULL, DVASPECT_CONTENT, -1, TYMED_GDI };
+        check(SUCCEEDED(d2->QueryGetData(&emf)) && SUCCEEDED(d2->QueryGetData(&wmf)) &&
+              d2->QueryGetData(&bmp) == DV_E_FORMATETC,
+              "QueryGetData accepts the two metafile formats and refuses CF_BITMAP");
+        IEnumFORMATETC *fe = NULL;
+        check(SUCCEEDED(d2->EnumFormatEtc(DATADIR_GET, &fe)) && fe != NULL, "EnumFormatEtc(DATADIR_GET) is available");
+        if (fe) {
+            FORMATETC got[2];
+            ULONG fetched = 0;
+            HRESULT h1 = fe->Next(2, got, &fetched);
+            check(h1 == S_OK && fetched == 2 &&
+                  got[0].cfFormat == CF_ENHMETAFILE && got[0].tymed == TYMED_ENHMF &&
+                  got[0].dwAspect == DVASPECT_CONTENT && got[0].lindex == -1 && got[0].ptd == NULL &&
+                  got[1].cfFormat == CF_METAFILEPICT && got[1].tymed == TYMED_MFPICT,
+                  "EnumFormatEtc lists the EMF then the metafile picture, content aspect, lindex -1");
+            FORMATETC extra;
+            check(fe->Next(1, &extra, &fetched) == S_FALSE && fetched == 0,
+                  "EnumFormatEtc is exhausted after two formats");
+            fe->Reset();
+            check(fe->Next(1, &extra, &fetched) == S_OK && fetched == 1 && extra.cfFormat == CF_ENHMETAFILE,
+                  "EnumFormatEtc::Reset starts over");
+            IEnumFORMATETC *fc = NULL;
+            FORMATETC cget;
+            ULONG cfetched = 0;
+            HRESULT ch = E_FAIL;
+            if (SUCCEEDED(fe->Clone(&fc)) && fc) ch = fc->Next(1, &cget, &cfetched);
+            check(ch == S_OK && cfetched == 1 && cget.cfFormat == CF_METAFILEPICT,
+                  "EnumFormatEtc::Clone starts at the same place");
+            if (fc) fc->Release();
+            fe->Release();
+            IEnumFORMATETC *none = NULL;
+            check(d2->EnumFormatEtc(DATADIR_SET, &none) == E_NOTIMPL && none == NULL,
+                  "EnumFormatEtc(DATADIR_SET) is refused");
+        }
+        FORMATETC canon;
+        FORMATETC withptd = emf;
+        withptd.ptd = (DVTARGETDEVICE *)1;   // any non-NULL: not a real device
+        check(SUCCEEDED(d2->GetCanonicalFormatEtc(&emf, &canon)) && canon.ptd == NULL &&
+              canon.cfFormat == CF_ENHMETAFILE && canon.tymed == TYMED_ENHMF,
+              "GetCanonicalFormatEtc returns the same format with ptd cleared");
+        check(d2->GetCanonicalFormatEtc(&withptd, &canon) == DATA_S_SAMEFORMATETC && canon.ptd == NULL,
+              "GetCanonicalFormatEtc reports DATA_S_SAMEFORMATETC when a device was given");
+        d2->Release();
     }
 
     board->Release();
