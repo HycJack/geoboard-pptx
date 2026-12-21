@@ -9,6 +9,7 @@
 *.log
 *.pdb
 board.pptx
+board-*.pptx
 board.png
 
 # local test leftovers

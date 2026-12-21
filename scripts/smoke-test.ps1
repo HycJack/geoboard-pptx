@@ -74,7 +74,7 @@ public static class GeoTest {
         }
         Console.WriteLine("posted {0} x{1}", key, times);
     }
-    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28 }
+    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52 }
     // world -> client pixel at the default view
     public static void Drag(IntPtr hwnd, double fromX, double fromY, double toX, double toY) {
         RECT rc; GetClientRect(hwnd, out rc);
@@ -125,33 +125,45 @@ try {
     [GeoTest]::Press($hwnd, [GeoTest+WKeys]::Right, 3)
     Start-Sleep -Milliseconds 400
 
-    $pres.Save()
-    Write-Output "saved while the show is running"
+
+    # Save, zoom with "+" twice, save, reset with "R", save: all in one show,
+    # because leaving the show invalidates the presentation object here.
+    $a = Join-Path $root 'board-nudge.pptx'
+    $b = Join-Path $root 'board-zoom.pptx'
+    $c = Join-Path $root 'board-reset.pptx'
+    $pres.SaveAs($a)
+    Write-Output "saved $a (after the drag and three Right presses)"
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::Plus, 2)
+    Start-Sleep -Milliseconds 400
+    $pres.SaveAs($b)
+    Write-Output "saved $b (after two Plus presses)"
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::R, 1)
+    Start-Sleep -Milliseconds 400
+    $pres.SaveAs($c)
+    Write-Output "saved $c (after R)"
 
     $show.View.Exit()
     Start-Sleep -Milliseconds 800
 
-    # The saved deck's ActiveX storage holds the moved points and the view.
+    # Each saved deck's ActiveX storage is checked for the value it should hold.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($pptx)
-    try {
-        $entry = $zip.Entries | Where-Object { $_.FullName -eq 'ppt/activeX/activeX1.bin' }
-        $ms = New-Object System.IO.MemoryStream
-        $s = $entry.Open(); $s.CopyTo($ms); $s.Close()
-        $bytes = $ms.ToArray()
-        # The points are doubles; an arrow-key nudge accumulates a little
-        # rounding, so look for a value close to -1.3 rather than equal bytes.
-        $found = $false
-        for ($i = 0; $i -le $bytes.Length - 8; $i++) {
-            $v = [BitConverter]::ToDouble($bytes, $i)
-            if ([Math]::Abs($v - (-1.3)) -lt 1e-9) { $found = $true; break }
-        }
-        Write-Output "saved A_X = -1.3 after three Right presses: $found"
-    } finally { $zip.Dispose() }
-
-    $png = Join-Path $root 'board.png'
-    try { $slide.Export($png, 'PNG', 1280, 720) } catch { Write-Output "slide export skipped: $($_.Exception.Message)" }
-    Write-Output ("saved {0} ({1} bytes)" -f $pptx, (Get-Item $pptx).Length)
+    function Find-Double($path, $want) {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
+        try {
+            $entry = $zip.Entries | Where-Object { $_.FullName -eq 'ppt/activeX/activeX1.bin' }
+            $ms = New-Object System.IO.MemoryStream
+            $s = $entry.Open(); $s.CopyTo($ms); $s.Close()
+            $bytes = $ms.ToArray()
+            for ($i = 0; $i -le $bytes.Length - 8; $i++) {
+                if ([Math]::Abs([BitConverter]::ToDouble($bytes, $i) - $want) -lt 1e-9) { return $true }
+            }
+            return $false
+        } finally { $zip.Dispose() }
+    }
+    # A nudge accumulates rounding, so a value close to -1.3 counts.
+    Write-Output "saved A_X = -1.3 after three Right presses: $(Find-Double $a -1.3)"
+    Write-Output "saved Zoom = 1.44 after two Plus presses: $(Find-Double $b 1.44)"
+    Write-Output "saved A_X = -1.6 after R: $(Find-Double $c -1.6)"
 } finally {
     $app.Quit()
 }

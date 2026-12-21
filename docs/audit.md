@@ -210,7 +210,23 @@ failure there makes the container report the save as failed while closing.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
 
-## Fixed (keyboard round)
+## Fixed (keyboard rounds)
+
+### 22. Zoom and reset were mouse-only
+
+The wheel and the `Reset` button (or `Reset()` from a script) were the only
+way to change the view or restart the construction; a slide show driven from
+the keyboard could not zoom back after a stray wheel turn and could not undo
+a drag.
+
+- Fix: `+`/`-` zoom about the centre of the client through `zoom_about`
+  (the same code the wheel uses, `1.2` per press, clamped to [0.25, 8]); `0`
+  calls `reset_view()`, `R` calls `reset_board()` and clears the selection,
+  `Esc` clears the selection.
+- Checked: `scripts\smoke-test.ps1` saves the deck after the drag and the
+  arrow nudge (`A_X = -1.3`), after two `+` presses (`Zoom = 1.44`) and after
+  `R` (`A_X = -1.6`), and reads each saved `ppt/activeX/activeX1.bin` to
+  confirm the value is in the storage: all three printed `True`.
 
 ### 21. A point could only be moved with the mouse
 

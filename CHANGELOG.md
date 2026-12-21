@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — 2026-12-21
+
+- Keyboard view and reset: `+`/`-` zoom about the centre, `0` resets the
+  view, `R` resets the construction, `Esc` clears the selection.
+- `scripts\smoke-test.ps1` now saves the deck after the drag and nudge, after
+  the zoom and after the reset (board-nudge/zoom/reset.pptx) and checks each
+  saved ActiveX storage: `A_X = -1.3`, `Zoom = 1.44`, `A_X = -1.6`.
+
 ## 0.4.0 — 2026-12-21
 
 - Keyboard: a click selects a point and rings it (window only, not in the

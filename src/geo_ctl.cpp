@@ -1528,6 +1528,33 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
                                                      : (m_sel + 1) % 4;
             InvalidateRect(m_hwnd, NULL, FALSE);
             return 0;
+        // View and reset from the keyboard, so a slide show needs no mouse.
+        case VK_OEM_PLUS:
+        case VK_ADD: {
+            int cw = 560, ch = 360;
+            client_size(&cw, &ch);
+            zoom_about(cw, ch, cw / 2, ch / 2, m_view.zoom * 1.2);
+            return 0;
+        }
+        case VK_OEM_MINUS:
+        case VK_SUBTRACT: {
+            int cw = 560, ch = 360;
+            client_size(&cw, &ch);
+            zoom_about(cw, ch, cw / 2, ch / 2, m_view.zoom / 1.2);
+            return 0;
+        }
+        case '0':
+            reset_view();
+            return 0;
+        case 'R':
+            reset_board();
+            m_sel = -1;
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return 0;
+        case VK_ESCAPE:
+            m_sel = -1;
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return 0;
         }
         return DefWindowProcA(m_hwnd, msg, wp, lp);
     }

@@ -127,7 +127,9 @@ A click (or `WM_KEYDOWN` with Tab and Shift-Tab) selects a point into `m_sel`;
 `WM_KEYDOWN` with an arrow moves the selected point by 0.1 world units (0.5
 with Shift held), dirties the control and raises `Change("point")` the same
 way an automation put does. `WM_GETDLGCODE` asks for arrows and Tab so the
-dialog manager does not swallow them.
+dialog manager does not swallow them. `+`/`-` zoom about the centre of the
+client area through `zoom_about`, `0` calls `reset_view()`, `R` calls
+`reset_board()` and clears the selection, `Esc` clears the selection.
 
 ## Files
 
