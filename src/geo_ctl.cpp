@@ -2686,6 +2686,18 @@ class GeoPropPage : public IPropertyPage {
     }
     STDMETHODIMP SetObjects(ULONG n, IUnknown **objs) {
         if (n && !objs) return E_POINTER;
+        // SetObjects is where the page queries the objects for the interface
+        // it needs and says so when one does not support it (finding 73):
+        // answering S_OK for an object that is not a GeoBoard only fails
+        // later, at Apply, where the frame has no way to leave the page out.
+        for (ULONG i = 0; i < n; i++)
+            if (!objs[i]) { drop_objects(); return E_POINTER; }
+        for (ULONG i = 0; i < n; i++) {
+            IGeoBoard *b = NULL;
+            HRESULT q = objs[i]->QueryInterface(IID_IGeoBoard, (void **)&b);
+            if (b) b->Release();
+            if (FAILED(q) || !b) { drop_objects(); return E_NOINTERFACE; }
+        }
         drop_objects();
         if (n) {
             m_objects = (IUnknown **)CoTaskMemAlloc(sizeof(IUnknown *) * n);

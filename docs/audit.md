@@ -6,7 +6,33 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-72, newest first).
+the file (findings 20-73, newest first).
+
+## Fixed (property page round)
+
+### 73. `IPropertyPage::SetObjects` answered `S_OK` for an object the page cannot read
+
+The page reads and writes its fields through `IGeoBoard`, queried from the
+object it is given in `SetObjects` (finding 65). `SetObjects` only stored the
+pointers and answered `S_OK` for anything: a foreign object's
+`QueryInterface` failed later, inside `load_fields` (which gives up silently)
+and inside `Apply` (which then answered `E_FAIL`). The contract asks the page
+to query for the interfaces it needs *in SetObjects* and to answer
+`E_NOINTERFACE` when one object does not support them, so the frame can leave
+the page out instead of showing a page where every Apply fails; a `NULL`
+element in the array is `E_POINTER`.
+
+- Fix: before storing them, every object is queried for `IGeoBoard`
+  (released again); a `NULL` element answers `E_POINTER` and an object that is
+  not a GeoBoard answers `E_NOINTERFACE`, and the page then holds no object at
+  all (any previous set is dropped, not kept).
+- Checked: `tools\selftest.cpp` (251 → 255 checks, 0 failed) — one foreign
+  object is `E_NOINTERFACE`, a `NULL` element is `E_POINTER`, a foreign object
+  beside the control refuses the whole call, and a refused call leaves the
+  page with nothing to Apply to. Against the 0.43.0 DLL three of the four fail
+  (`255 checks, 3 failed`; the "nothing to Apply to" check passes there
+  because the page has not been activated yet, so Apply fails for that reason
+  instead). Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (enumerator round)
 

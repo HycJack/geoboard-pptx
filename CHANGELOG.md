@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.44.0 — 2026-12-22
+
+- `IPropertyPage::SetObjects` now queries every object for `IGeoBoard` and
+  refuses with `E_NOINTERFACE` when one does not support it (finding 73); a
+  NULL element is `E_POINTER`. A refused call leaves the page holding no
+  object. Before, SetObjects answered `S_OK` for anything and every later
+  Apply failed.
+- `tools\selftest.cpp` 251 → 255 checks, 0 failed (three of the four fail
+  against the 0.43.0 DLL: `255 checks, 3 failed`). Smoke all twenty-one
+  checks `True`.
+
 ## 0.43.0 — 2026-12-22
 
 - Every enumerator's `Next` now answers `S_FALSE` for a zero-item fetch

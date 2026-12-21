@@ -574,6 +574,26 @@ int main(void) {
                 if (info.pszDocString) CoTaskMemFree(info.pszDocString);
                 if (info.pszHelpFile) CoTaskMemFree(info.pszHelpFile);
             }
+            // Finding 73: SetObjects is where the page queries the objects
+            // for the interface it needs. An object that is not a GeoBoard is
+            // refused with E_NOINTERFACE there, instead of SetObjects answering
+            // S_OK and every later Apply failing.
+            {
+                Sink *notboard = new Sink();
+                IUnknown *foreign[1] = { static_cast<IUnknown *>(notboard) };
+                IUnknown *withnull[1] = { NULL };
+                IUnknown *mixed[2] = { static_cast<IGeoBoard *>(board),
+                                       static_cast<IUnknown *>(notboard) };
+                check(page->SetObjects(1, foreign) == E_NOINTERFACE,
+                      "SetObjects refuses an object that is not a GeoBoard with E_NOINTERFACE");
+                check(page->SetObjects(1, withnull) == E_POINTER,
+                      "SetObjects refuses a NULL object pointer with E_POINTER");
+                check(page->SetObjects(2, mixed) == E_NOINTERFACE,
+                      "one foreign object beside the control refuses the whole SetObjects");
+                check(FAILED(page->Apply()) && page->IsPageDirty() == S_FALSE,
+                      "a refused SetObjects leaves the page holding no object");
+                notboard->Release();
+            }
             IUnknown *objs[1] = { static_cast<IGeoBoard *>(board) };
             hr = page->SetObjects(1, objs);
             check(SUCCEEDED(hr) && page->IsPageDirty() == S_FALSE,

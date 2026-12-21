@@ -114,7 +114,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   to six significant digits, so `Apply` writes only the fields whose
   `EN_CHANGE` arrived since the load (finding 68).
   `WM_INITDIALOG` fires inside `CreateDialogParam`, so the dialog procedure
-  records the handle before it loads the values.
+  records the handle before it loads the values. `SetObjects` queries each
+  object for `IGeoBoard` before storing it and answers `E_NOINTERFACE` for
+  one that does not have it (finding 73), so the frame can leave the page out
+  rather than show one whose every `Apply` fails.
 
 ## Automation and events
 
