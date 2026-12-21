@@ -57,7 +57,8 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   Tab picks the next point, and works with nothing selected so a keyboard-only
   user can get a selection at all); the selected point is ringed. `+`/`-`
   zoom, `0` resets the view, `R` resets the construction, `G` toggles a 0.5
-  grid, `Esc` drops the selection, `Ctrl+Z` undoes. The control's keys reach
+  grid, `Ctrl`+arrows pan the view by a tenth of it (a fifth with Shift), `Esc`
+  drops the selection, `Ctrl+Z` undoes. The control's keys reach
   it through the container's `TranslateAccelerator`, so they work whether or
   not the control holds the keyboard focus; a key the control does not use is
   left to the container, so the show's own keys (next slide, Esc to end) still
@@ -132,7 +133,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.20.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.21.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -210,7 +211,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 119 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 122 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the

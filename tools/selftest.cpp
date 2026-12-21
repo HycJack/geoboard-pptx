@@ -29,6 +29,12 @@
 //      flags are kept, an aspect the control does not draw is refused,
 //      a change calls OnViewChange, ADVF_PRIMEFIRST fires at once and
 //      ADVF_ONLYONCE ends the advice after the first change;
+//  10. the control half of the OLE contract: FreezeEvents stops the Change
+//      events until unfrozen, OnMnemonic answers S_FALSE,
+//      DoVerb(OLEIVERB_DISCARDUNDOSTATE) drops the undo history, Draw refuses
+//      a null hdc/bounds; and Ctrl+arrows pan the view
+//      (TranslateAccelerator, a tenth of the view, a fifth with Shift, undone
+//      with one Undo).
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
 //   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
@@ -437,6 +443,39 @@ int main(void) {
             board->get_A_X(&a_after);
             check(hr_z == S_OK && approx(a_after, a_before),
                   "TranslateAccelerator takes Ctrl+Z and undoes the last change");
+            // Ctrl+arrow pans the view without needing a selection, and one
+            // Ctrl+Z takes the pan back.
+            double cx0 = 0, cx1 = 0, cy0 = 0, cy1 = 0, zoom = 0;
+            board->ResetView();
+            if (SUCCEEDED(board->get_ViewCenterX(&cx0)) && SUCCEEDED(board->get_Zoom(&zoom))) {
+                ZeroMemory(ks, sizeof ks);
+                ks[VK_CONTROL] |= 0x80;
+                SetKeyboardState(ks);
+                MSG p;
+                ZeroMemory(&p, sizeof p);
+                p.message = WM_KEYDOWN;
+                p.wParam = VK_RIGHT;
+                HRESULT hr_p = ipa->TranslateAccelerator(&p);
+                ZeroMemory(up, sizeof up);
+                SetKeyboardState(up);
+                board->get_ViewCenterX(&cx1);
+                check(hr_p == S_OK && approx(cx1 - cx0, 0.1 * 11.6 / zoom),
+                      "TranslateAccelerator takes Ctrl+Right and pans the view by a tenth of it");
+                board->get_ViewCenterY(&cy0);
+                ks[VK_CONTROL] |= 0x80;
+                ks[VK_SHIFT] |= 0x80;
+                SetKeyboardState(ks);
+                p.wParam = VK_UP;
+                ipa->TranslateAccelerator(&p);
+                ZeroMemory(up, sizeof up);
+                SetKeyboardState(up);
+                board->get_ViewCenterY(&cy1);
+                check(approx(cy1 - cy0, 0.2 * 8.6 / zoom),
+                      "Ctrl+Shift+Up pans the view by a fifth of its height");
+                check(board->Undo() == S_OK && SUCCEEDED(board->get_ViewCenterY(&cy1)) &&
+                      approx(cy1, cy0),
+                      "one Undo takes the keyboard pan back");
+            }
             ipa->Release();
         }
         board->put_Snap(0.0);

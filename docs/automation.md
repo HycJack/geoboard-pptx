@@ -30,10 +30,11 @@ values derived from them are read-only.
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
 A slide-show user can also pan with a middle-button drag (which moves
-`ViewCenterX`/`ViewCenterY`) and zoom with the wheel about the cursor (which
-changes `Zoom`); the view is stored in the presentation (stream
-`GeoBoardView`) so a saved deck reopens with it, and a deck saved by an older
-build opens with the default view.
+`ViewCenterX`/`ViewCenterY`) or with `Ctrl`+arrows (a tenth of the visible
+width or height per press, a fifth with Shift; one undo step), and zoom with
+the wheel about the cursor (which changes `Zoom`); the view is stored in the
+presentation (stream `GeoBoardView`) so a saved deck reopens with it, and a
+deck saved by an older build opens with the default view.
 
 `Snap` is the grid step (in world units); 0 means no grid. A write is refused
 (`E_INVALIDARG` through the interface, `DISP_E_BADPARAMCOUNT` through
@@ -180,8 +181,9 @@ fires at once and `ADVF_ONLYONCE` ends the advice after the first change.
 `FreezeEvents(TRUE)` stops `Change` events until `FreezeEvents(FALSE)`;
 `OnMnemonic` answers `S_FALSE`; `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` drops the
 undo history; `Draw` refuses a null `hdc` or `bounds` with `E_POINTER` and
-another aspect with `DV_E_DVASPECT`. It
-prints one line per check (119 checks) and exits non-zero if any failed.
+another aspect with `DV_E_DVASPECT`; `Ctrl`+arrows pan the view through
+`TranslateAccelerator` (a tenth of it, a fifth with Shift, one undo step). It
+prints one line per check (122 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

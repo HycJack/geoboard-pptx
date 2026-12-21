@@ -6,9 +6,47 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-49, newest first).
+the file (findings 20-50, newest first).
+
+## Fixed (focus/pan round)
+
+### 50. release_focus looked for the host with GetParent alone
+
+`pass_key` already knew that in a slide show the control's window has no
+parent (`GetParent(m_hwnd)` is NULL; the host window is the one
+`IOleInPlaceSite::GetWindow` gave at activation, kept in `m_parent`), but
+`release_focus` still used `GetParent` alone. So in exactly the host where a
+click away from the points, `R` or `Esc` is meant to hand the keyboard back,
+there was no parent to hand it to: the focus stayed on the control, which
+ignores the show's keys, and the key went nowhere.
+
+- Fix: one helper `host_window()` (`GetParent(m_hwnd)`, else `m_parent`) is
+  used by `pass_key` and by `release_focus`.
+- Checked: code review against the slide-show path; `tools\selftest.exe` →
+  `122 checks, 0 failed`; `scripts\smoke-test.ps1` re-run, all eighteen checks
+  `True`. The slide-show case (no parent window) still has no automated check:
+  the smoke test drives a real show but cannot read which window holds the
+  focus.
+
+### Feature: Ctrl+arrows pan the view
+
+A show could be zoomed with `+` but only panned with the middle button, so a
+keyboard-only presentation could not look around a zoomed board. `Ctrl`+arrow
+now pans `ViewCenterX`/`ViewCenterY` by a tenth of the visible width or height
+(a fifth with `Shift`), one undo step and one `Change("view")`. It needs no
+selection and takes precedence over nudging a selected point.
+
+- Checked: `tools\selftest.cpp` — `TranslateAccelerator takes Ctrl+Right and
+  pans the view by a tenth of it`, `Ctrl+Shift+Up pans the view by a fifth of
+  its height`, `one Undo takes the keyboard pan back`; `122 checks, 0 failed`.
+  `scripts\smoke-test.ps1` — `Ctrl+Right pans ViewCenterX from -1 to 0.16:
+  True` (the view was at -1 after the middle-button pan; a tenth of the 11.6
+  wide view at zoom 1 is 1.16).
+- Round summary: `tools\selftest.exe` → `122 checks, 0 failed` (was 119);
+  `scripts\smoke-test.ps1` → eighteen checks, all `True`.
 
 ## Fixed (control round)
+
 
 ### 49. IViewObject::Draw called a null pointer a wrong aspect
 

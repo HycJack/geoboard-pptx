@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.21.0 — 2026-12-22
+
+- `Ctrl`+arrows pan the view by a tenth of its visible width or height (a fifth
+  with `Shift`), one undo step, no selection needed: a keyboard-only show can
+  look around a zoomed board. `Ctrl`+arrow pans even with a selected point.
+- `release_focus` uses the same host-window fallback as `pass_key`
+  (`host_window()`): in a slide show the control's window has no parent, so
+  the focus was never handed back and the show's keys were lost (finding 50).
+- `tools\selftest.cpp` 119 → 122 checks, 0 failed; `scripts\smoke-test.ps1`
+  17 → 18 checks, all `True` (`Ctrl+Right pans ViewCenterX from -1 to 0.16`).
+
 ## 0.20.0 — 2026-12-21
 
 - `IOleControl::FreezeEvents` is honoured: no `Change` event reaches the sink

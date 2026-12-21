@@ -668,6 +668,19 @@ class GeoCtl : public IOleObject,
         changed_view();
         return true;
     }
+    // Keyboard pan: the view moves by a tenth of what it shows (a fifth with
+    // Shift) in the direction of the key, so a show can be looked around
+    // without a middle button. One undo step, one Change("view").
+    bool pan_view(double dx, double dy) {
+        double nx = m_view.cx + dx * (kViewW / m_view.zoom);
+        double ny = m_view.cy + dy * (kViewH / m_view.zoom);
+        if (nx == m_view.cx && ny == m_view.cy) return false;
+        push_undo();
+        m_view.cx = nx;
+        m_view.cy = ny;
+        changed_view();
+        return true;
+    }
 
     // Undo. Every change to the construction, the view or the grid saves the
     // state it replaces (one snapshot per gesture: a drag saves once, when it
@@ -778,9 +791,9 @@ class GeoCtl : public IOleObject,
         fire_change("reset");
     }
     // The keys the control itself acts on: arrows (with a selected point),
-    // Tab (picks a point when nothing is selected), +/-, 0, R, G, Esc (a
-    // selection) and Ctrl+Z (with something to undo). True when the key was
-    // used, false when it belongs to the host.
+    // Ctrl+arrows (pan the view), Tab (picks a point when nothing is
+    // selected), +/-, 0, R, G, Esc (a selection) and Ctrl+Z (with something to
+    // undo). True when the key was used, false when it belongs to the host.
     bool key_command(WPARAM vk) {
         // With a grid on, an arrow press moves the selected point by one grid
         // step (two with Shift) so it lands on the next grid line; otherwise
@@ -791,6 +804,17 @@ class GeoCtl : public IOleObject,
         // stack the key belongs to the host again.
         if ((GetKeyState(VK_CONTROL) & 0x8000) && !shift && (vk == 'Z' || vk == 'z'))
             return pop_undo();
+        // Ctrl+arrow pans the view (Shift for a larger step). It does not need
+        // a selection: panning is looking around, not moving a point.
+        if (GetKeyState(VK_CONTROL) & 0x8000) {
+            double pan = shift ? 0.2 : 0.1;
+            switch (vk) {
+            case VK_LEFT:  pan_view(-pan, 0); return true;
+            case VK_RIGHT: pan_view(pan, 0); return true;
+            case VK_UP:    pan_view(0, pan); return true;
+            case VK_DOWN:  pan_view(0, -pan); return true;
+            }
+        }
         switch (vk) {
         case VK_LEFT:
         case VK_RIGHT:
@@ -1492,24 +1516,31 @@ class GeoCtl : public IOleObject,
         if (m_hwnd) InvalidateRect(m_hwnd, NULL, FALSE);
     }
 
+    // The window that hosts the control: its parent when Windows knows one,
+    // else the window IOleInPlaceSite::GetWindow gave us at activation
+    // (PowerPoint's slide show has no parent window, see pass_key).
+    HWND host_window() const {
+        HWND parent = m_hwnd ? GetParent(m_hwnd) : NULL;
+        if (!parent) parent = m_parent;
+        return parent;
+    }
     // Give the keyboard back to the container: focus returns to the window
     // that hosts the control, so the host's own keys (next slide, Esc to end
     // the show) work again instead of reaching a control that ignores them.
+    // The host window comes from host_window(): GetParent alone is NULL in a
+    // slide show, and then the focus stayed on a control that ignores the key
+    // and the host never saw it (finding 50).
     void release_focus() {
         if (m_hwnd && GetFocus() == m_hwnd) {
-            HWND parent = GetParent(m_hwnd);
-            if (parent) SetFocus(parent);
+            HWND host = host_window();
+            if (host) SetFocus(host);
         }
     }
     // A key the control does not use goes to the host window; while the
     // control has the focus the host would otherwise never see it.
     void pass_key(UINT msg, WPARAM wp, LPARAM lp) {
-        // The control window is created without WS_CHILD-parenting in some
-        // hosts (PowerPoint's slide show: GetParent() is NULL), so fall back
-        // to the window IOleInPlaceSite gave us when we were activated.
-        HWND parent = m_hwnd ? GetParent(m_hwnd) : NULL;
-        if (!parent) parent = m_parent;
-        if (parent) PostMessageA(parent, msg, wp, lp);
+        HWND host = host_window();
+        if (host) PostMessageA(host, msg, wp, lp);
     }
 
     void client_size(int *w, int *h) const {

@@ -179,16 +179,21 @@ user gets a selection at all, so the dialog manager must not take it first,
 while the arrows stay the show's keys (next slide) until something is selected.
 `+`/`-` zoom about the centre of the client area through `zoom_about`, `0`
 calls `reset_view()`, `R` calls `reset_board()` and clears the selection, `G`
-turns a 0.5 grid on and off, `Esc` clears the selection, `Ctrl+Z` pops the
+turns a 0.5 grid on and off, `Ctrl`+arrows pan the view through `pan_view`
+(a tenth of the visible width/height, a fifth with Shift; no selection needed,
+and it takes precedence over nudging, so `Ctrl`+arrow with a selection pans
+instead of moving the point), `Esc` clears the selection, `Ctrl+Z` pops the
 undo stack (left to the host when the stack is empty).
 
 Focus: a click on a point gives the control the focus (`SetFocus`); a click
 away from the points, `R` and `Esc` (with a selection) hand it back to the
 parent through `release_focus()`. A key the control does not use is reposted
 to the parent (`pass_key`), so the slide window still gets the show's keys;
-the parent is `GetParent(m_hwnd)`, falling back to the window
-`IOleInPlaceSite::GetWindow` gave us (`m_parent`) because in a slide show the
-control's window has no parent (finding 29).
+the host window comes from `host_window()`: `GetParent(m_hwnd)`, falling back
+to the window `IOleInPlaceSite::GetWindow` gave us (`m_parent`) because in a
+slide show the control's window has no parent (finding 29). `release_focus`
+uses the same helper, so the focus really leaves the control in that case
+(finding 50).
 `IOleInPlaceActiveObject::TranslateAccelerator` sends the message to the same
 key handler (`key_command`) the window uses: a key the control acts on is
 consumed (`S_OK`) whether or not the control holds the focus, so the show's

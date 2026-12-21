@@ -87,6 +87,14 @@ public static class GeoTest {
     // that thread's keyboard state (a posted key message does not update it,
     // and this session has no foreground window, so keybd_event goes nowhere).
     public static void CtrlZ(IntPtr hwnd) {
+        CtrlKey(hwnd, 0x5A);
+    }
+    // Ctrl+arrow: the keyboard pan. The same key-state route as Ctrl+Z, with
+    // the arrow's virtual key.
+    public static void CtrlArrow(IntPtr hwnd, WKeys key) {
+        CtrlKey(hwnd, (int)key);
+    }
+    static void CtrlKey(IntPtr hwnd, int vk) {
         uint pid;
         uint tid = GetWindowThreadProcessId(hwnd, out pid);
         uint mine = GetCurrentThreadId();
@@ -97,14 +105,14 @@ public static class GeoTest {
         st[0x11] = 0x80;   // VK_CONTROL
         st[0xA2] = 0x80;   // VK_LCONTROL
         SetKeyboardState(st);
-        SendMessage(hwnd, 0x0100, (IntPtr)0x5A, IntPtr.Zero);
+        SendMessage(hwnd, 0x0100, (IntPtr)vk, IntPtr.Zero);
         System.Threading.Thread.Sleep(80);
-        SendMessage(hwnd, 0x0101, (IntPtr)0x5A, IntPtr.Zero);
+        SendMessage(hwnd, 0x0101, (IntPtr)vk, IntPtr.Zero);
         System.Threading.Thread.Sleep(80);
         SetKeyboardState(old);
         AttachThreadInput(mine, tid, false);
         System.Threading.Thread.Sleep(200);
-        Console.WriteLine("sent Ctrl+Z to the control window {0}", hwnd);
+        Console.WriteLine("sent Ctrl+0x{0:X} to the control window {1}", vk, hwnd);
     }
     // world -> client pixel at the default view
     public static void Drag(IntPtr hwnd, double fromX, double fromY, double toX, double toY) {
@@ -264,6 +272,14 @@ try {
     $pres.SaveAs($f)
     Write-Output "saved $f (after returning to the slide and two bare mouse moves)"
 
+    # Ctrl+Right pans the view without a selection: a tenth of the visible
+    # width, 1.16 world units at the default zoom 1. The view was at -1 after
+    # the middle-button pan, so it must land at 0.16.
+    [GeoTest]::CtrlArrow($hwnd, [GeoTest+WKeys]::Right)
+    $fk = Join-Path $root 'board-pan-key.pptx'
+    $pres.SaveAs($fk)
+    Write-Output "saved $fk (after Ctrl+Right)"
+
     # Ctrl+Z: three '+' presses zoom 1 -> 1.728, and a real Ctrl+Z takes the
     # last one back to 1.44 (1.44 and 1.728 are not any other stored value).
     [GeoTest]::Press($hwnd, [GeoTest+WKeys]::Plus, 3)
@@ -308,6 +324,7 @@ try {
     Write-Output "and leaves no 2.5 behind: $(-not (Find-Double $du 2.5))"
     Write-Output "saved ViewCenterX = -1 after the pan: $(Find-Double $e -1.0 0.02)"
     Write-Output "saved ViewCenterX is still -1 after the slide round trip: $(Find-Double $f -1.0 0.02)"
+    Write-Output "Ctrl+Right pans ViewCenterX from -1 to 0.16: $(Find-Double $fk 0.16 0.02)"
     Write-Output "zoom = 1.728 after three Plus presses: $(Find-Double $g 1.728)"
     Write-Output "zoom = 1.44 after Ctrl+Z: $(Find-Double $h2 1.44)"
     Write-Output "zoom is no longer 1.728 after Ctrl+Z: $(-not (Find-Double $h2 1.728))"
