@@ -409,6 +409,85 @@ class CtlFormatEnum : public IEnumFORMATETC {
     ULONG m_next;
 };
 
+// IEnumSTATDATA over a snapshot of the object-level advisory connections
+// registered through IOleObject::Advise (finding 59). Only pAdvSink and
+// dwConnection are meaningful for that enumerator, per the OLE contract.
+static const int kMaxOleAdvise = 8;
+
+class CtlAdviseEnum : public IEnumSTATDATA {
+  public:
+    CtlAdviseEnum() : m_ref(1), m_next(0), m_n(0) {}
+    ~CtlAdviseEnum() {
+        for (int i = 0; i < m_n; i++)
+            if (m_data[i].pAdvSink) m_data[i].pAdvSink->Release();
+    }
+    void Set(const STATDATA *d, int n) {
+        m_n = n < kMaxOleAdvise ? n : kMaxOleAdvise;
+        for (int i = 0; i < m_n; i++) {
+            m_data[i] = d[i];
+            if (m_data[i].pAdvSink) m_data[i].pAdvSink->AddRef();
+        }
+    }
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IEnumSTATDATA)) {
+            *ppv = static_cast<IEnumSTATDATA *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&m_ref);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP Next(ULONG celt, STATDATA *rgelt, ULONG *fetched) {
+        if (!rgelt) return E_POINTER;
+        if (celt > 1 && !fetched) return E_INVALIDARG;
+        if (fetched) *fetched = 0;
+        ULONG n = 0;
+        while (n < celt && m_next < (ULONG)m_n) {
+            rgelt[n] = m_data[m_next];
+            if (rgelt[n].pAdvSink) rgelt[n].pAdvSink->AddRef();
+            ++n;
+            ++m_next;
+        }
+        if (fetched) *fetched = n;
+        return n == celt ? S_OK : S_FALSE;
+    }
+    STDMETHODIMP Skip(ULONG celt) {
+        if (celt <= (ULONG)m_n - m_next) { m_next += celt; return S_OK; }
+        m_next = (ULONG)m_n;
+        return S_FALSE;
+    }
+    STDMETHODIMP Reset() { m_next = 0; return S_OK; }
+    STDMETHODIMP Clone(IEnumSTATDATA **clone) {
+        if (!clone) return E_POINTER;
+        *clone = NULL;
+        CtlAdviseEnum *c = new (std::nothrow) CtlAdviseEnum();
+        if (!c) return E_OUTOFMEMORY;
+        c->Set(m_data, m_n);
+        c->m_next = m_next;
+        *clone = c;
+        return S_OK;
+    }
+
+  private:
+    LONG m_ref;
+    ULONG m_next;
+    int m_n;
+    STATDATA m_data[kMaxOleAdvise];
+};
+
+// One object-level advisory connection: the container's sink and its token.
+struct OleAdvise {
+    IAdviseSink *sink;
+    DWORD cookie;
+};
+
 class GeoCtl : public IOleObject,
                public IOleControl,
                public IOleInPlaceObject,
@@ -513,6 +592,10 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP Close(DWORD) {
         InPlaceDeactivate();
         if (m_site) { m_site->Release(); m_site = NULL; }
+        // The container asked the object to close: its advise sinks hear it
+        // (finding 59). Closing ends the connections, as the OLE advise holder
+        // does, so a later Unadvise answers OLE_E_NOCONNECTION.
+        notify_ole(1);
         return S_OK;
     }
     STDMETHODIMP SetMoniker(DWORD, IMoniker *) { return E_NOTIMPL; }
@@ -606,9 +689,77 @@ class GeoCtl : public IOleObject,
         *size = m_extent;
         return S_OK;
     }
-    STDMETHODIMP Advise(IAdviseSink *, DWORD *) { return E_NOTIMPL; }
-    STDMETHODIMP Unadvise(DWORD) { return E_NOTIMPL; }
-    STDMETHODIMP EnumAdvise(IEnumSTATDATA **) { return E_NOTIMPL; }
+    STDMETHODIMP Advise(IAdviseSink *sink, DWORD *cookie) {
+        if (!cookie) return E_POINTER;
+        *cookie = 0;
+        if (!sink) return E_POINTER;
+        // The object-level advisory connection (OnSave, OnClose): the container
+        // registers its sink here and is told when the object is saved or
+        // closed (finding 59). Before, Advise answered E_NOTIMPL and a
+        // container that registered its advise sink never heard either. The
+        // connections are kept here instead of in CreateOleAdviseHolder because
+        // the Windows holder answers E_NOTIMPL to EnumAdvise, which the
+        // container uses to find what it still has to release.
+        if (m_oleAdvN >= kMaxOleAdvise) return E_OUTOFMEMORY;
+        DWORD token = m_oleAdvNext++;
+        if (m_oleAdvNext == 0) m_oleAdvNext = 1;
+        sink->AddRef();
+        m_oleAdv[m_oleAdvN].sink = sink;
+        m_oleAdv[m_oleAdvN].cookie = token;
+        ++m_oleAdvN;
+        *cookie = token;
+        return S_OK;
+    }
+    STDMETHODIMP Unadvise(DWORD cookie) {
+        for (int i = 0; i < m_oleAdvN; i++) {
+            if (m_oleAdv[i].cookie != cookie) continue;
+            m_oleAdv[i].sink->Release();
+            for (int j = i + 1; j < m_oleAdvN; j++) m_oleAdv[j - 1] = m_oleAdv[j];
+            --m_oleAdvN;
+            return S_OK;
+        }
+        return OLE_E_NOCONNECTION;
+    }
+    STDMETHODIMP EnumAdvise(IEnumSTATDATA **out) {
+        if (!out) return E_POINTER;
+        *out = NULL;
+        // The contract asks for a NULL enumerator when there is no connection
+        // (not for an error); S_OK then tells the container there is nothing
+        // to release.
+        if (m_oleAdvN == 0) return S_OK;
+        STATDATA data[kMaxOleAdvise];
+        ZeroMemory(data, sizeof data);
+        for (int i = 0; i < m_oleAdvN; i++) {
+            data[i].pAdvSink = m_oleAdv[i].sink;
+            data[i].dwConnection = m_oleAdv[i].cookie;
+        }
+        CtlAdviseEnum *e = new (std::nothrow) CtlAdviseEnum();
+        if (!e) return E_OUTOFMEMORY;
+        e->Set(data, m_oleAdvN);
+        *out = e;
+        return S_OK;
+    }
+    // Tell every object-level advise sink the object was saved (OnSave) or
+    // closed (OnClose). A snapshot holds each sink for the call: a sink may
+    // Unadvise from inside its notification, or release the control. Closing
+    // ends the connections, as the OLE advise holder does.
+    void notify_ole(int close) {
+        IAdviseSink *list[kMaxOleAdvise];
+        int n = m_oleAdvN;
+        for (int i = 0; i < n; i++) {
+            list[i] = m_oleAdv[i].sink;
+            list[i]->AddRef();
+        }
+        if (close) {
+            for (int i = 0; i < m_oleAdvN; i++) m_oleAdv[i].sink->Release();
+            m_oleAdvN = 0;
+        }
+        for (int i = 0; i < n; i++) {
+            if (close) list[i]->OnClose();
+            else list[i]->OnSave();
+            list[i]->Release();
+        }
+    }
     // The three "standard" OLEMISC flags for this control:
     // RECOMPOSEONRESIZE | INSIDEOUT | ACTIVATEWHENVISIBLE | SETCLIENTSITEFIRST.
     static const DWORD kMiscStatus = OLEMISC_RECOMPOSEONRESIZE | OLEMISC_INSIDEOUT |
@@ -1430,6 +1581,9 @@ class GeoCtl : public IOleObject,
             return E_FAIL;
         }
         m_dirty = FALSE;
+        // The object is saved: the container's advise sink is told so
+        // (finding 59). A Save(NULL) above saved nothing and says nothing.
+        notify_ole(0);
         return S_OK;
     }
     STDMETHODIMP SaveCompleted(IStorage *) { return S_OK; }
@@ -1748,6 +1902,9 @@ class GeoCtl : public IOleObject,
     bool m_panPushed = false;
     BOOL m_restoreFocus = FALSE;  // the window had the focus when it was deactivated
     IAdviseSink *m_advise = NULL;
+    OleAdvise m_oleAdv[kMaxOleAdvise];  // IOleObject::Advise connections (finding 59)
+    int m_oleAdvN = 0;
+    DWORD m_oleAdvNext = 1;
     int m_frozen = 0;   // IOleControl::FreezeEvents depth
     DWORD m_adviseAspect = DVASPECT_CONTENT;  // what SetAdvise was given
     DWORD m_adviseAdvf = 0;
@@ -1990,6 +2147,8 @@ GeoCtl::~GeoCtl() {
     InPlaceDeactivate();
     if (m_site) { m_site->Release(); m_site = NULL; }
     if (m_advise) m_advise->Release();
+    for (int i = 0; i < m_oleAdvN; i++) m_oleAdv[i].sink->Release();
+    m_oleAdvN = 0;
     if (m_typeInfo) m_typeInfo->Release();
     if (m_classInfo) m_classInfo->Release();
     // A host may still hold the connection point. Detach it (drops the sink

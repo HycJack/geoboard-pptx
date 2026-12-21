@@ -6,7 +6,45 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-58, newest first).
+the file (findings 20-59, newest first).
+
+## Fixed (advise round)
+
+### 59. IOleObject::Advise answered E_NOTIMPL, so a container never heard the object saved or closed
+
+`IOleObject::Advise`/`Unadvise`/`EnumAdvise` all returned `E_NOTIMPL`. The OLE
+contract has the container register its `IAdviseSink` there as part of
+initializing an object, and the object tells it `OnSave` and `OnClose` through
+that connection (and `OnRename`, which this control never does). Returning
+`E_NOTIMPL` left a container's advise sink never hearing either; `Save` and
+`Close` did not notify anyone.
+
+- Fix: the object keeps its own table of advisory connections
+  (`OleAdvise{ IAdviseSink*, DWORD cookie }`, up to 8; `Advise` refuses a
+  null sink or token and gives each connection its own nonzero token;
+  `Unadvise` answers `OLE_E_NOCONNECTION` for an unknown or already ended
+  token). `Save` with a storage (not `Save(NULL)`, which stores nothing and is
+  the shutdown path) calls `OnSave` on every sink; `Close` calls `OnClose`
+  and ends the connections, as the OLE advise holder does. `EnumAdvise`
+  returns an `IEnumSTATDATA` over a snapshot of the connections
+  (`pAdvSink` + `dwConnection`), or `S_OK` with a NULL enumerator when there
+  is none. The connections are kept here rather than in
+  `CreateOleAdviseHolder` because the Windows holder answers `E_NOTIMPL` to
+  `EnumAdvise` (observed: `Advise`/`Unadvise`/`SendOnSave`/`SendOnClose` work
+  in it, `EnumAdvise` does not), and the container uses `EnumAdvise` to find
+  what it still has to release.
+- Checked: `tools\selftest.cpp` — a `FakeAdviseSink` (`OnSave`/`OnClose`
+  counters): `IOleObject::Advise returns a nonzero connection token`, null
+  sink/token refused, `a second Advise gets its own token`, `EnumAdvise lists
+  the two advisory connections with their tokens`, `Save tells both advise
+  sinks OnSave once`, `Save(NULL) (save for shutdown) raises no OnSave`,
+  `Unadvise takes a token once and then answers OLE_E_NOCONNECTION`, `Close
+  tells the remaining advise sink OnClose (the unadvised one hears nothing)`,
+  `Close ends the advisory connections, as the OLE advise holder does`, `a
+  second Close with no connection tells no one`, `EnumAdvise with no
+  connection answers S_OK and a NULL enumerator`, `EnumAdvise refuses a null
+  out parameter`; `169 checks, 0 failed` (was 157). `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
 
 ## Fixed (verb round)
 

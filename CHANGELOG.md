@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.0 — 2026-12-22
+
+- `IOleObject::Advise`/`Unadvise`/`EnumAdvise` are implemented instead of
+  answering `E_NOTIMPL`: up to eight object-level advise sinks, each with its
+  own token; `Save` with a storage calls `OnSave`, `Close` calls `OnClose`
+  and ends the connections, and `EnumAdvise` lists them for the container
+  (the Windows `IOleAdviseHolder` answers `E_NOTIMPL` to that call). Finding
+  59.
+- `tools\selftest.cpp` 157 → 169 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
+
 ## 0.26.0 — 2026-12-22
 
 - `FitView()` (DISPID 103, dual interface and `IDispatch`) and the `F` key:

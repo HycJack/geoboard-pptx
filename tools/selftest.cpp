@@ -254,6 +254,38 @@ public:
     int canActivate;
 };
 
+// The container's object-level advise sink (IOleObject::Advise, finding 59):
+// counts the notifications the object sends through the OLE advise holder.
+class FakeAdviseSink : public IAdviseSink {
+  public:
+    FakeAdviseSink() : refs(1), saves(0), closes(0), views(0) {}
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IAdviseSink)) {
+            *ppv = static_cast<IAdviseSink *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&refs); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&refs);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    void STDMETHODCALLTYPE OnDataChange(FORMATETC *, STGMEDIUM *) {}
+    void STDMETHODCALLTYPE OnViewChange(DWORD, LONG) { ++views; }
+    void STDMETHODCALLTYPE OnRename(IMoniker *) {}
+    void STDMETHODCALLTYPE OnSave() { ++saves; }
+    void STDMETHODCALLTYPE OnClose() { ++closes; }
+    LONG refs;
+    int saves;
+    int closes;
+    int views;
+};
+
 int main(void) {
     HRESULT hr = CoInitialize(NULL);
     if (FAILED(hr)) { printf("CoInitialize failed 0x%08lX\n", (unsigned long)hr); return 2; }
@@ -1461,6 +1493,72 @@ int main(void) {
         if (host) DestroyWindow(host);
     }
 
+    // IOleObject::Advise: the container registers its advise sink and hears
+    // that the object was saved and closed (finding 59). The connections are
+    // enumerated for the container and ended when the object closes.
+    {
+        FakeAdviseSink *sink1 = new FakeAdviseSink();
+        FakeAdviseSink *sink2 = new FakeAdviseSink();
+        IOleObject *olo = NULL;
+        hr = board->QueryInterface(IID_IOleObject, (void **)&olo);
+        if (SUCCEEDED(hr) && olo) {
+            DWORD cookie = 0, cookie2 = 0;
+            HRESULT ha = olo->Advise(sink1, &cookie);
+            check(SUCCEEDED(ha) && cookie != 0, "IOleObject::Advise returns a nonzero connection token");
+            check(olo->Advise(NULL, &cookie2) == E_POINTER &&
+                  olo->Advise(sink1, NULL) == E_POINTER,
+                  "IOleObject::Advise refuses a null sink or a null token");
+            check(olo->Advise(sink2, &cookie2) == S_OK && cookie2 != 0 && cookie2 != cookie,
+                  "a second Advise gets its own token");
+            // EnumAdvise lists both connections with their tokens.
+            IEnumSTATDATA *en = NULL;
+            HRESULT he = olo->EnumAdvise(&en);
+            int listed = 0;
+            bool tokensok = false;
+            if (SUCCEEDED(he) && en) {
+                STATDATA sd;
+                ULONG got = 0;
+                while (en->Next(1, &sd, &got) == S_OK && got == 1) {
+                    ++listed;
+                    if ((sd.pAdvSink == static_cast<IAdviseSink *>(sink1) && sd.dwConnection == cookie) ||
+                        (sd.pAdvSink == static_cast<IAdviseSink *>(sink2) && sd.dwConnection == cookie2))
+                        tokensok = true;
+                    if (sd.pAdvSink) sd.pAdvSink->Release();
+                }
+                en->Release();
+            }
+            check(listed == 2 && tokensok, "EnumAdvise lists the two advisory connections with their tokens");
+            // Save with a storage tells every sink OnSave; the null-storage save
+            // (save for shutdown) saved nothing and tells them nothing.
+            IPersistStorage *ps2 = NULL;
+            IStorage *stg2 = scratch_storage();
+            hr = board->QueryInterface(IID_IPersistStorage, (void **)&ps2);
+            HRESULT hs = ps2 ? ps2->Save(stg2, TRUE) : E_FAIL;
+            check(SUCCEEDED(hs) && sink1->saves == 1 && sink2->saves == 1,
+                  "Save tells both advise sinks OnSave once");
+            hs = ps2 ? ps2->Save(NULL, TRUE) : E_FAIL;
+            check(SUCCEEDED(hs) && sink1->saves == 1 && sink2->saves == 1,
+                  "Save(NULL) (save for shutdown) raises no OnSave");
+            if (stg2) stg2->Release();
+            if (ps2) ps2->Release();
+            check(olo->Unadvise(cookie2) == S_OK && olo->Unadvise(cookie2) == OLE_E_NOCONNECTION,
+                  "Unadvise takes a token once and then answers OLE_E_NOCONNECTION");
+            olo->Close(OLECLOSE_NOSAVE);
+            check(sink1->closes == 1 && sink2->closes == 0,
+                  "Close tells the remaining advise sink OnClose (the unadvised one hears nothing)");
+            check(olo->Unadvise(cookie) == OLE_E_NOCONNECTION,
+                  "Close ends the advisory connections, as the OLE advise holder does");
+            olo->Close(OLECLOSE_NOSAVE);
+            check(sink1->closes == 1, "a second Close with no connection tells no one");
+            IEnumSTATDATA *none = (IEnumSTATDATA *)-1;
+            check(SUCCEEDED(olo->EnumAdvise(&none)) && none == NULL,
+                  "EnumAdvise with no connection answers S_OK and a NULL enumerator");
+            check(olo->EnumAdvise(NULL) == E_POINTER, "EnumAdvise refuses a null out parameter");
+            olo->Release();
+        }
+        sink1->Release();
+        sink2->Release();
+    }
     board->Release();
     CoUninitialize();
 

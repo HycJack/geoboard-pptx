@@ -111,6 +111,16 @@ calls `Invoke(1, …, DISPATCH_METHOD, [BSTR what])`; it is raised by
 finding 42), `set_coord_value` ("point") and `reset_board`
 ("reset"), after the state has changed and before the client is notified.
 
+The object-level advisory connections (`IOleObject::Advise`, finding 59) are
+a separate table of `IAdviseSink*` + token (up to 8), not the view advice
+(`IViewObject2::SetAdvise`) and not the event connection point. `Save` with a
+storage calls `OnSave` on each sink; `Close` calls `OnClose` and ends the
+connections (as the OLE advise holder does, so a later `Unadvise` answers
+`OLE_E_NOCONNECTION`). `EnumAdvise` hands out an `IEnumSTATDATA` over a
+snapshot, or `S_OK` with a NULL enumerator when nothing is connected — the
+Windows `IOleAdviseHolder` answers `E_NOTIMPL` to that call, which is why the
+connections are kept here instead of in the holder.
+
 ## Registration and the type library
 
 `DllRegisterServer` writes the CLSID, `InprocServer32`, `Control`,
