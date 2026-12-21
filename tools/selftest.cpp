@@ -193,6 +193,38 @@ public:
     DWORD lastAspect;
 };
 
+// A view sink that re-enters the control from inside OnViewChange: a container
+// is allowed to clear or replace its view advice while it is being notified
+// (finding 61).
+class ReentrantViewSink : public IAdviseSink {
+public:
+    explicit ReentrantViewSink(IViewObject *vo)
+        : refs(1), views(0), vo(vo), other(NULL), clear(false) {}
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_IAdviseSink) { *out = this; AddRef(); return S_OK; }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return ++refs; }
+    STDMETHODIMP_(ULONG) Release() { ULONG n = --refs; if (n == 0) delete this; return n; }
+    STDMETHODIMP_(void) OnDataChange(FORMATETC *, STGMEDIUM *) {}
+    STDMETHODIMP_(void) OnViewChange(DWORD aspect, LONG) {
+        ++views;
+        if (!vo) return;
+        if (clear) vo->SetAdvise(DVASPECT_CONTENT, 0, NULL);
+        else if (other) vo->SetAdvise(DVASPECT_CONTENT, 0, other);
+    }
+    STDMETHODIMP_(void) OnRename(LPMONIKER) {}
+    STDMETHODIMP_(void) OnSave() {}
+    STDMETHODIMP_(void) OnClose() {}
+    int refs;
+    int views;
+    IViewObject *vo;
+    IAdviseSink *other;
+    bool clear;
+};
+
 // A client site plus its in-place site: the selftest drives the in-place
 // activation contract with it (what the control tells the site and in which
 // order, and that a change of site leaves the in-place state first). No frame
@@ -866,6 +898,56 @@ int main(void) {
                   "SetAdvise(NULL) clears the advice");
             vs->Release();
             vo->Release();
+        }
+    }
+
+    // IViewObject advice re-entrancy: the sink may call SetAdvise from inside
+    // OnViewChange (finding 61). Before, notify_view_change used m_advise after
+    // the call: with ADVF_ONLYONCE it would release the cleared (NULL) pointer,
+    // or the newly installed sink it never hooked for ADVF_ONLYONCE.
+    {
+        IViewObject *vo2 = NULL;
+        hr = board->QueryInterface(IID_IViewObject, (void **)&vo2);
+        if (SUCCEEDED(hr) && vo2) {
+            ReentrantViewSink *rs = new ReentrantViewSink(vo2);
+            rs->clear = true;
+            check(SUCCEEDED(vo2->SetAdvise(DVASPECT_CONTENT, ADVF_ONLYONCE, (IAdviseSink *)rs)),
+                  "ADVF_ONLYONCE advice is accepted on the re-entrant sink");
+            board->put_B_X(2.3);
+            IAdviseSink *back = (IAdviseSink *)rs;
+            check(rs->views == 1 &&
+                  SUCCEEDED(vo2->GetAdvise(NULL, NULL, &back)) && back == NULL,
+                  "a sink that clears the advice inside OnViewChange leaves the advice cleared");
+            if (back) back->Release();
+            board->put_B_X(2.35);
+            check(rs->views == 1, "after that the cleared sink hears no further OnViewChange");
+            rs->Release();
+            // Replacing the advice from inside the call: the new sink is the
+            // one notified next, the old one is not released by the ONLYONCE
+            // path (it is not the advised sink any more).
+            ViewSink *v2 = new ViewSink();
+            ReentrantViewSink *rs2 = new ReentrantViewSink(vo2);
+            rs2->other = (IAdviseSink *)v2;
+            check(SUCCEEDED(vo2->SetAdvise(DVASPECT_CONTENT, ADVF_ONLYONCE, (IAdviseSink *)rs2)),
+                  "ADVF_ONLYONCE advice is accepted on the swapping sink");
+            board->put_B_X(2.4);
+            back = (IAdviseSink *)rs2;
+            DWORD advf = 1;
+            check(rs2->views == 1 && SUCCEEDED(vo2->GetAdvise(NULL, &advf, &back)) &&
+                  back == (IAdviseSink *)v2 && advf == 0,
+                  "a sink that replaces the advice inside OnViewChange leaves the new sink advised");
+            if (back) back->Release();
+            board->put_B_X(2.5);
+            check(rs2->views == 1 && v2->views == 1,
+                  "the replaced sink is the one notified next, the old one is not");
+            board->put_B_X(2.6);
+            check(rs2->views == 1 && v2->views == 2,
+                  "the replacement advice stays in force (no ADVF_ONLYONCE on it)");
+            vo2->SetAdvise(DVASPECT_CONTENT, 0, NULL);
+            vo2->Release();
+            rs2->Release();
+            v2->Release();
+            board->Reset();
         }
     }
 

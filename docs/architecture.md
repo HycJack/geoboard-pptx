@@ -121,6 +121,11 @@ snapshot, or `S_OK` with a NULL enumerator when nothing is connected — the
 Windows `IOleAdviseHolder` answers `E_NOTIMPL` to that call, which is why the
 connections are kept here instead of in the holder.
 
+`notify_view_change` (the view advice from `IViewObject::SetAdvise`) holds the
+sink and the `advf` flags in locals across the `OnViewChange` call: a sink may
+call `SetAdvise` from inside the notification, so the ONLYONCE cleanup runs
+only when `m_advise` is still that sink (finding 61).
+
 ## Registration and the type library
 
 `DllRegisterServer` writes the CLSID, `InprocServer32`, `Control`,

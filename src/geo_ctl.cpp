@@ -1449,15 +1449,23 @@ class GeoCtl : public IOleObject,
         return S_OK;
     }
 
-    // Tell the client the cached picture (its EMF) is stale.
+    // Tell the client the cached picture (its EMF) is stale. The sink is held
+    // by a local reference across the call: OnViewChange may re-enter and call
+    // SetAdvise(NULL) or SetAdvise(other), and the code below must neither
+    // dereference a cleared m_advise nor release a sink it never hooked for
+    // ADVF_ONLYONCE (finding 61).
     void notify_view_change() {
         if (m_advise) {
-            m_advise->OnViewChange(m_adviseAspect, -1);
-            if (m_adviseAdvf & ADVF_ONLYONCE) {
+            IAdviseSink *sink = m_advise;
+            DWORD advf = m_adviseAdvf;
+            sink->AddRef();
+            sink->OnViewChange(m_adviseAspect, -1);
+            if ((advf & ADVF_ONLYONCE) && m_advise == sink) {
                 m_advise->Release();
                 m_advise = NULL;
                 m_adviseAdvf = 0;
             }
+            sink->Release();
         }
         if (m_site) m_site->SaveObject();
     }

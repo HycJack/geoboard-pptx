@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.29.0 — 2026-12-22
+
+- A view sink that calls `IViewObject::SetAdvise` from inside `OnViewChange`
+  no longer crashes or loses its advice: `notify_view_change` snapshots the
+  sink and its `advf` flags before the call and runs the `ADVF_ONLYONCE`
+  cleanup only if the sink is still the advised one (finding 61).
+- `tools\selftest.cpp` 172 → 179 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
+
 ## 0.28.0 — 2026-12-22
 
 - Ctrl+F, Ctrl+R, Ctrl+0 and Alt+F are left to the host again: `key_command`

@@ -6,7 +6,37 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-60, newest first).
+the file (findings 20-61, newest first).
+
+## Fixed (re-entrancy round)
+
+### 61. notify_view_change used m_advise after OnViewChange, so a sink that re-entered could crash it
+
+`notify_view_change` called `m_advise->OnViewChange(...)` and then read
+`m_advise` and `m_adviseAdvf` again for the `ADVF_ONLYONCE` cleanup. A sink is
+entitled to call `IViewObject::SetAdvise(NULL)` or `SetAdvise(other)` from
+inside `OnViewChange` (that is how a container drops its advice while being
+told the picture is stale). Two failures followed:
+
+- with `ADVF_ONLYONCE`, `SetAdvise(NULL)` left `m_advise == NULL` and the code
+  did `m_advise->Release()` on it — null pointer dereference;
+- `SetAdvise(other)` from inside the call left `m_advise` pointing at the
+  **new** sink, and the ONLYONCE path released the new sink (and cleared the
+  advice that the sink had just set, dropping its `advf`).
+
+- Fix: `notify_view_change` takes a local reference on the sink and a copy of
+  the `advf` flags before the call, and only runs the ONLYONCE cleanup when
+  `m_advise` is still that sink. The reused sink is held by the local
+  reference across the call, so a `SetAdvise` from inside cannot delete it
+  under the call.
+- Checked: `tools\selftest.cpp` — `ReentrantViewSink` (calls `SetAdvise` from
+  `OnViewChange`): `a sink that clears the advice inside OnViewChange leaves
+  the advice cleared`, `after that the cleared sink hears no further
+  OnViewChange`, `a sink that replaces the advice inside OnViewChange leaves
+  the new sink advised`, `the replaced sink is the one notified next, the old
+  one is not`, `the replacement advice stays in force (no ADVF_ONLYONCE on
+  it)`; `179 checks, 0 failed` (was 172). `scripts\smoke-test.ps1` re-runs all
+  twenty-one checks `True`.
 
 ## Fixed (key round)
 

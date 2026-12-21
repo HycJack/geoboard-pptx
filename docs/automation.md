@@ -196,7 +196,7 @@ A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
 magnitude above 1e6 (which would overflow the radius); through `IDispatch`
 the same refusal is `DISP_E_BADPARAMCOUNT`; a view centre past 1e6 is refused
 the same way and a view stream past it loads the default view. It
-prints one line per check (172 checks) and exits non-zero if any failed.
+prints one line per check (179 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
