@@ -84,7 +84,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   the aspect and the `advf` flags and refuses another aspect, `GetAdvise`
   reports them, `ADVF_PRIMEFIRST` fires `OnViewChange` at once and
   `ADVF_ONLYONCE` drops the sink after the first change
-  (`notify_view_change`).
+  (`notify_view_change`). `SetAdvise` references the new sink before releasing
+  the old one (a container may re-advise the sink the control already holds),
+  and the prime fire counts as the first change for `ADVF_ONLYONCE`
+  (finding 66).
 - `IOleControl::FreezeEvents` suppresses the `Change` events while it is
   frozen (nested count, `m_frozen`); the view advice and `SaveObject` are not
   control events and still run. `OnMnemonic` answers `S_FALSE`: the control has

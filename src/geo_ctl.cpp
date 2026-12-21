@@ -1527,16 +1527,25 @@ class GeoCtl : public IOleObject,
         note("SetAdvise");
         // IViewObject::SetAdvise: one aspect only (the picture), and the advf
         // flags are kept so GetAdvise reports what was set. ADVF_PRIMEFIRST
-        // asks for an OnViewChange right away; ADVF_ONLYONCE ends the advice
-        // after the first one (the sink is released in notify_view_change).
+        // asks for an OnViewChange right away; that call counts as one change,
+        // so with ADVF_ONLYONCE the advice ends there too (finding 66).
+        // The new sink is referenced before the old one is released: a
+        // container may re-advise the very sink the control already holds, and
+        // releasing the old reference first freed that sink (finding 66).
         if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
-        if (m_advise) { m_advise->Release(); m_advise = NULL; }
+        if (sink) sink->AddRef();
+        IAdviseSink *old = m_advise;
+        m_advise = sink;
         m_adviseAspect = aspect;
         m_adviseAdvf = advf;
-        if (sink) {
-            m_advise = sink;
-            m_advise->AddRef();
-            if (advf & ADVF_PRIMEFIRST) m_advise->OnViewChange(aspect, -1);
+        if (old) old->Release();
+        if (sink && (advf & ADVF_PRIMEFIRST)) {
+            sink->OnViewChange(aspect, -1);
+            if ((advf & ADVF_ONLYONCE) && m_advise == sink) {
+                m_advise->Release();
+                m_advise = NULL;
+                m_adviseAdvf = 0;
+            }
         }
         return S_OK;
     }

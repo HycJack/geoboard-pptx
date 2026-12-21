@@ -6,7 +6,36 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-65, newest first).
+the file (findings 20-66, newest first).
+
+## Fixed (view advice round)
+
+### 66. SetAdvise released the old sink before it referenced the new one, and a PRIMEFIRST with ONLYONCE did not end the advice
+
+`IViewObject::SetAdvise` did `m_advise->Release()` before it did
+`m_advise = sink; m_advise->AddRef();`. A container re-advising the very sink
+the control already holds (same pointer) therefore dropped the only remaining
+reference and then used the freed object — the new test made the run hang
+(use-after-free in the heap). The `ADVF_PRIMEFIRST` call also went straight to
+`OnViewChange` without the `ADVF_ONLYONCE` bookkeeping `notify_view_change`
+does, so a sink that asked for `ADVF_PRIMEFIRST | ADVF_ONLYONCE` got a second
+notification on the next change.
+
+- Fix: `SetAdvise` takes its reference on the new sink before releasing the
+  old one, and its prime `OnViewChange` is treated as one change: under
+  `ADVF_ONLYONCE` the advice ends there (sink released unless the call already
+  re-advised it).
+- Checked: `tools\selftest.cpp` (new block after the view-advice re-entrancy
+  block, with a `LiveViewSink` that counts live instances): re-advising the
+  held sink keeps it alive and it still hears a change, `SetAdvise(NULL)`
+  releases it, `PRIMEFIRST | ONLYONCE` fires once and the advice is gone
+  (`GetAdvise` answers no sink), and a sink that clears the advice from inside
+  the prime fire is called once and leaves the advice cleared, with no view
+  sink outliving its advice. Probes: with the `ONLYONCE` handling removed,
+  `218 checks, 1 failed` (`the prime fire is the one change ADVF_ONLYONCE
+  allows`); with the old release-then-reference ordering the run does not
+  finish (killed after 20 s). With the fix: `218 checks, 0 failed` (was 207).
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
 
 ## Fixed (property page round)
 

@@ -202,6 +202,33 @@ public:
     DWORD lastAspect;
 };
 
+// A view sink that counts how many of its kind are alive, so a sink freed by
+// its own re-advice is observable (finding 66).
+static int g_liveSinks = 0;
+class LiveViewSink : public IAdviseSink {
+public:
+    LiveViewSink() : refs(1), views(0) { ++g_liveSinks; }
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_IAdviseSink) { *out = this; AddRef(); return S_OK; }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return ++refs; }
+    STDMETHODIMP_(ULONG) Release() {
+        ULONG n = (ULONG)--refs;
+        if (n == 0) { --g_liveSinks; delete this; }
+        return n;
+    }
+    STDMETHODIMP_(void) OnDataChange(FORMATETC *, STGMEDIUM *) {}
+    STDMETHODIMP_(void) OnViewChange(DWORD, LONG) { ++views; }
+    STDMETHODIMP_(void) OnRename(LPMONIKER) {}
+    STDMETHODIMP_(void) OnSave() {}
+    STDMETHODIMP_(void) OnClose() {}
+    int refs;
+    int views;
+};
+
 // A view sink that re-enters the control from inside OnViewChange: a container
 // is allowed to clear or replace its view advice while it is being notified
 // (finding 61).
@@ -1102,6 +1129,58 @@ int main(void) {
             rs2->Release();
             v2->Release();
             board->Reset();
+        }
+    }
+
+    // SetAdvise: the new sink is held before the old one is dropped, so
+    // re-advising the very sink the control already advises does not free it;
+    // and the ADVF_PRIMEFIRST call is the one change ADVF_ONLYONCE allows, so
+    // the advice ends there (finding 66).
+    {
+        IViewObject *vo3 = NULL;
+        hr = board->QueryInterface(IID_IViewObject, (void **)&vo3);
+        if (SUCCEEDED(hr) && vo3) {
+            g_liveSinks = 0;
+            LiveViewSink *ls = new LiveViewSink();
+            check(SUCCEEDED(vo3->SetAdvise(DVASPECT_CONTENT, 0, (IAdviseSink *)ls)),
+                  "SetAdvise accepts a sink the control is to hold");
+            ls->Release();                       // the control holds the last reference now
+            check(g_liveSinks == 1, "the advised sink is alive while the control holds it");
+            check(SUCCEEDED(vo3->SetAdvise(DVASPECT_CONTENT, 0, (IAdviseSink *)ls)),
+                  "re-advising the sink the control already advises succeeds");
+            check(g_liveSinks == 1,
+                  "re-advising a sink does not release the last reference to it (finding 66)");
+            board->put_B_X(2.6);
+            check(g_liveSinks == 1 && ls->views == 1,
+                  "the re-advised sink is still called on a change");
+            check(SUCCEEDED(vo3->SetAdvise(DVASPECT_CONTENT, 0, NULL)) && g_liveSinks == 0,
+                  "SetAdvise(NULL) releases the last reference to the advised sink");
+            // The prime fire with ADVF_ONLYONCE: that call is the only one.
+            LiveViewSink *ls2 = new LiveViewSink();
+            check(SUCCEEDED(vo3->SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST | ADVF_ONLYONCE,
+                                           (IAdviseSink *)ls2)) &&
+                  ls2->views == 1,
+                  "ADVF_PRIMEFIRST fires OnViewChange at once with ADVF_ONLYONCE");
+            board->put_B_X(2.7);
+            IAdviseSink *back = (IAdviseSink *)ls2;
+            check(ls2->views == 1 && SUCCEEDED(vo3->GetAdvise(NULL, NULL, &back)) && back == NULL,
+                  "the prime fire is the one change ADVF_ONLYONCE allows");
+            ls2->Release();
+            // A sink that clears the advice from inside the prime fire: it is
+            // called once, stays alive for the call, and the advice ends cleared.
+            ReentrantViewSink *rs3 = new ReentrantViewSink(vo3);
+            rs3->clear = true;
+            check(SUCCEEDED(vo3->SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST,
+                                           (IAdviseSink *)rs3)) &&
+                  rs3->views == 1,
+                  "a sink that clears the advice during the prime fire is called once");
+            back = (IAdviseSink *)rs3;
+            check(SUCCEEDED(vo3->GetAdvise(NULL, NULL, &back)) && back == NULL,
+                  "the advice cleared during the prime fire stays cleared");
+            if (back) back->Release();
+            rs3->Release();
+            check(g_liveSinks == 0, "no view sink outlives its advice");
+            vo3->Release();
         }
     }
 

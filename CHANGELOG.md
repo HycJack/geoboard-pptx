@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.35.0 — 2026-12-22
+
+- `IViewObject::SetAdvise` takes its reference on the new sink before it
+  releases the old one, so re-advising the sink the control already holds no
+  longer frees it, and an `ADVF_PRIMEFIRST` call counts as the one change
+  `ADVF_ONLYONCE` allows (finding 66).
+- `tools\selftest.cpp` 207 → 218 checks, 0 failed (the ONLYONCE check fails
+  with that handling removed; the old ordering hangs the run);
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
+
 ## 0.34.0 — 2026-12-22
 
 - The control has a property page of its own (finding 65): `ISpecifyPropertyPages`
