@@ -4,6 +4,10 @@ Reviewed `src/geo_ctl.cpp` end to end against the COM contracts Office uses
 (see `architecture.md`). Each finding lists what was wrong, how it was fixed,
 and how it was checked.
 
+The findings are in the order they were written: 1-19 were the first pass and
+the scripting round, then each later round added its own block at the top of
+the file (findings 20-25, newest first).
+
 ## Fixed
 
 ### 1. Window class registered inside `DllMain`
@@ -209,6 +213,27 @@ failure there makes the container report the save as failed while closing.
   contract asks; a real save is unchanged.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
+
+## Fixed (version round)
+
+### 25. The resource file claimed version 1.0.0.0
+
+`src/geo_ctl.rc` carried `FILEVERSION 1,0,0,0` and the strings `"1.0.0.0"`
+while the project's own history is in [`CHANGELOG.md`](../CHANGELOG.md)
+(0.8.0 at this point). A reader comparing Properties > Details of the DLL
+with the changelog saw two different answers, and the version resource is
+the one thing Windows shows to a user.
+
+- Fix: `FILEVERSION`/`PRODUCTVERSION` and the `FileVersion`/`ProductVersion`
+  strings are now 0.9.0.0, tracking the changelog (the release this change
+  ships in). The type library version
+  (`1.0`, in the IDL and in `LoadRegTypeLib`) and the control's `Version`
+  registry value (`1.0`, an OLE class version, not a product release) stay
+  as they are; the README says so.
+- Checked: after `build.cmd` and `register.cmd`,
+  `(Get-Item src\GeoBoard.dll).VersionInfo` reports `FileVersion 0.9.0.0`,
+  `ProductVersion 0.9.0.0`; `tools\selftest.exe` still prints
+  `56 checks, 0 failed`.
 
 ## Fixed (focus round)
 

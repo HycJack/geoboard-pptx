@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — 2026-12-21
+
+- The DLL's version resource (`src/geo_ctl.rc`) now follows this changelog
+  (`FileVersion`/`ProductVersion` 0.9.0.0) instead of saying 1.0.0.0; the
+  type library version and the control's COM `Version` value stay 1.0.
+
 ## 0.8.0 — 2026-12-21
 
 - Focus: in a slide show a click on a point takes the keyboard focus for the

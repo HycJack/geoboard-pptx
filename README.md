@@ -111,6 +111,11 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.9.0.0
+at the time of writing); the type library version and the control's `Version`
+registry value stay `1.0`, which is the OLE/typelib version, not the product
+release. See finding 25 in [`docs/audit.md`](docs/audit.md).
+
 The type library is registered for the locale-neutral key (`0`) **and** for
 the locales a host actually asks for (`409`, the user's and the machine's own
 locale). That matters on a machine that has an older GeoBoard type library
