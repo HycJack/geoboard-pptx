@@ -20,6 +20,17 @@ values derived from them are read-only.
 | `E_X`, `E_Y` | 9, 10 | double | get | intersection E of line CD and the circle |
 | `Radius` | 11 | double | get | radius of the circle, \|AB\|
 | `Reset` | 100 | method | call | restore the starting construction |
+| `ViewCenterX`, `ViewCenterY` | 12, 13 | double | get/put | world point at the centre of the view |
+| `Zoom` | 14 | double | get/put | zoom, 1 = the default box; refused outside [0.25, 8] |
+| `ResetView` | 101 | method | call | restore the default view |
+
+The view properties describe which part of the world the control shows. With
+`Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
+A slide-show user can also pan with a middle-button drag (which moves
+`ViewCenterX`/`ViewCenterY`) and zoom with the wheel about the cursor (which
+changes `Zoom`); the view is stored in the presentation (stream
+`GeoBoardView`) so a saved deck reopens with it, and a deck saved by an older
+build opens with the default view.
 
 Writing a coordinate moves that point and updates everything derived from it.
 A write or `Reset` that changes something raises the event below and marks the
@@ -48,6 +59,7 @@ rather than deleted under the caller that still holds it.
 
 - `"point"` — a coordinate was set from automation,
 - `"reset"` — `Reset` was called,
+- `"view"` — the view was changed by automation, the wheel or a pan,
 - `"drag"` — a drag in a slide show ended.
 
 The event source is reachable through `IConnectionPointContainer`; the
@@ -70,6 +82,8 @@ $b.A_X            # -1.6
 $b.B_X = 2.5      # moves B, raises Change("point")
 $b.E_X; $b.Radius # derived values follow
 $b.Reset()        # raises Change("reset")
+$b.Zoom = 2       # raises Change("view")
+$b.ResetView()    # raises Change("view")
 ```
 
 In VBA the same interface is available from the type library (Tools >
@@ -97,7 +111,7 @@ vtable calls, `IDispatch` name lookup and invoke, the refused `NaN` write, the
 connection point (advise, a refused second sink, `Change("point")` and
 `Change("reset")` to an advised sink, unadvise, both connection enumerators)
 and `IPersistStorage` (`IsDirty`, a `Save(NULL)` that clears it). It prints
-one line per check (30 checks) and exits non-zero if any failed.
+one line per check (47 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib

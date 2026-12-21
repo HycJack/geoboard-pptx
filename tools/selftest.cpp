@@ -1,15 +1,19 @@
 // selftest.cpp - checks the GeoBoard control without PowerPoint.
 //
-// It creates the control from its CLSID and checks three things:
+// It creates the control from its CLSID and checks:
 //   1. the IGeoBoard dual interface answers the point properties, the
-//      read-only values derived from them, and Reset;
+//      read-only values derived from them, Reset, and the view properties;
 //   2. the same properties work through IDispatch (the path a script host
 //      uses), including GetIDsOfNames and a put followed by a get;
-//   3. changing the construction through the interface raises the Change
-//      event on the control's connection point, with the right argument.
+//   3. changing the construction or the view through the interface raises
+//      the Change event on the control's connection point, with the right
+//      argument; both connection enumerators list the one point and sink;
+//   4. IPersistStorage saves and loads the points and the view (a points-only
+//      storage loads with the default view), and the EMF the control hands to
+//      the slide changes with the view.
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
-//   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib
+//   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
 // Run:
 //   selftest.exe
 // Exit code 0 means every check passed.
@@ -19,6 +23,8 @@
 #include <ocidl.h>
 #include <olectl.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <initguid.h>
 
@@ -51,6 +57,13 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_E_Y(double *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Radius(double *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE Reset(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_ViewCenterX(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_ViewCenterX(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_ViewCenterY(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_ViewCenterY(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Zoom(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_Zoom(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE ResetView(void) = 0;
 };
 
 static int g_checks, g_failed;
@@ -66,6 +79,31 @@ static bool approx(double a, double b) {
     if (d < 0) d = -d;
     double scale = fabs(a) + fabs(b) + 1.0;
     return d <= 1e-9 * scale;
+}
+
+// The bytes of the EMF the control hands to the slide for the given format,
+// or NULL when there is none. Free the result with free().
+static BYTE *emf_bits(IDataObject *data, const FORMATETC *fe, UINT *size) {
+    *size = 0;
+    STGMEDIUM m;
+    if (FAILED(data->GetData((FORMATETC *)fe, &m))) return NULL;
+    if (m.tymed != TYMED_ENHMF || !m.hEnhMetaFile) { ReleaseStgMedium(&m); return NULL; }
+    UINT n = GetEnhMetaFileBits(m.hEnhMetaFile, 0, NULL);
+    BYTE *buf = n ? (BYTE *)malloc(n) : NULL;
+    if (buf) GetEnhMetaFileBits(m.hEnhMetaFile, n, buf);
+    ReleaseStgMedium(&m);
+    *size = n;
+    return buf;
+}
+
+// A scratch IStorage backed by memory, so the persistence checks need no file.
+static IStorage *scratch_storage() {
+    ILockBytes *lb = NULL;
+    if (FAILED(CreateILockBytesOnHGlobal(NULL, TRUE, &lb))) return NULL;
+    IStorage *stg = NULL;
+    HRESULT hr = StgCreateDocfileOnILockBytes(lb, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &stg);
+    lb->Release();
+    return SUCCEEDED(hr) ? stg : NULL;
 }
 
 // A sink for IGeoBoardEvents: the event is dispid 1 with one BSTR argument.
@@ -130,6 +168,27 @@ int main(void) {
     check(FAILED(board->put_A_X(sqrt(-1.0))), "put_A_X(NaN) is refused");
     check(SUCCEEDED(board->get_A_X(&a_x)) && approx(a_x, -1.6), "A_X is unchanged after the refused put");
 
+    // The view: defaults, set, refusals, ResetView.
+    double vx = 0, vy = 0, zoom = 0;
+    check(SUCCEEDED(board->get_ViewCenterX(&vx)) && approx(vx, 0.0) &&
+          SUCCEEDED(board->get_ViewCenterY(&vy)) && approx(vy, -0.7) &&
+          SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 1.0),
+          "default view is centred on (0, -0.7) at zoom 1");
+    check(SUCCEEDED(board->put_Zoom(2.0)) && SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 2.0),
+          "Zoom accepts 2");
+    check(SUCCEEDED(board->put_ViewCenterX(1.5)) && SUCCEEDED(board->put_ViewCenterY(-0.5)) &&
+          SUCCEEDED(board->get_ViewCenterX(&vx)) && approx(vx, 1.5) &&
+          SUCCEEDED(board->get_ViewCenterY(&vy)) && approx(vy, -0.5),
+          "the view centre can be moved");
+    check(FAILED(board->put_Zoom(0.0)) && FAILED(board->put_Zoom(100.0)) &&
+          SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 2.0),
+          "a zoom outside [0.25, 8] is refused and leaves the zoom alone");
+    check(FAILED(board->put_ViewCenterY(sqrt(-1.0))), "a non-finite ViewCenterY is refused");
+    check(SUCCEEDED(board->ResetView()) && SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 1.0) &&
+          SUCCEEDED(board->get_ViewCenterX(&vx)) && approx(vx, 0.0) &&
+          SUCCEEDED(board->get_ViewCenterY(&vy)) && approx(vy, -0.7),
+          "ResetView restores the default view");
+
     // IDispatch: the path a script host uses.
     IDispatch *disp = NULL;
     hr = board->QueryInterface(IID_IDispatch, (void **)&disp);
@@ -160,6 +219,29 @@ int main(void) {
         LPOLESTR bogus = (LPOLESTR)L"NoSuchProperty";
         DISPID bad = 0;
         check(FAILED(disp->GetIDsOfNames(IID_NULL, &bogus, 1, LOCALE_USER_DEFAULT, &bad)), "GetIDsOfNames(NoSuchProperty) fails");
+
+        // The view through IDispatch: name, put, get, ResetView.
+        LPOLESTR zname = (LPOLESTR)L"Zoom";
+        DISPID zid = 0;
+        check(SUCCEEDED(disp->GetIDsOfNames(IID_NULL, &zname, 1, LOCALE_USER_DEFAULT, &zid)) && zid == 14,
+              "GetIDsOfNames(Zoom) gives dispid 14");
+        VARIANT zarg;
+        VariantInit(&zarg);
+        zarg.vt = VT_R8;
+        zarg.dblVal = 3.0;
+        DISPPARAMS zparams = { &zarg, NULL, 1, 0 };
+        hr = disp->Invoke(14, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &zparams, NULL, NULL, NULL);
+        VARIANT zres;
+        VariantInit(&zres);
+        DISPPARAMS zempty = { NULL, NULL, 0, 0 };
+        check(SUCCEEDED(hr) &&
+              SUCCEEDED(disp->Invoke(14, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &zempty, &zres, NULL, NULL)) &&
+              zres.vt == VT_R8 && approx(zres.dblVal, 3.0),
+              "Invoke puts and gets Zoom");
+        VariantClear(&zres);
+        check(SUCCEEDED(disp->Invoke(101, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &zempty, NULL, NULL, NULL)) &&
+              SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 1.0),
+              "Invoke DISPATCH_METHOD 101 resets the view");
         disp->Release();
     }
 
@@ -236,14 +318,18 @@ int main(void) {
         board->Reset();
         check(sink->changes == 2 && lstrcmpA(sink->last, "reset") == 0,
               "Reset raises Change(\"reset\")");
+        board->put_Zoom(1.5);
+        check(sink->changes == 3 && lstrcmpA(sink->last, "view") == 0,
+              "putting Zoom raises Change(\"view\")");
         check(SUCCEEDED(cp->Unadvise(cookie)) && FAILED(cp->Unadvise(cookie)),
               "Unadvise succeeds once and fails the second time");
         board->put_B_X(1.9);
-        check(sink->changes == 2, "no event after Unadvise");
+        check(sink->changes == 3, "no event after Unadvise");
         cp->Release();
     }
     if (cpc) cpc->Release();
     sink->Release();
+    board->ResetView();
 
     // IPersistStorage: the NULL-storage save is allowed and clears the dirty
     // flag (the container does that before closing).
@@ -255,7 +341,70 @@ int main(void) {
         check(ps->IsDirty() == S_OK, "IsDirty is S_OK after a change");
         check(SUCCEEDED(ps->Save(NULL, TRUE)) && ps->IsDirty() == S_FALSE,
               "Save(NULL) succeeds and clears the dirty flag");
+
+        // Save and Load through a real storage: points and view come back.
+        IStorage *stg = NULL;
+        stg = scratch_storage();
+        check(stg != NULL, "a scratch IStorage can be created");
+        if (stg) {
+            board->put_B_X(2.25);
+            board->put_Zoom(2.0);
+            board->put_ViewCenterX(1.25);
+            board->put_ViewCenterY(-0.25);
+            check(SUCCEEDED(ps->Save(stg, TRUE)), "Save writes the board into the storage");
+            board->Reset();
+            board->ResetView();
+            double lb = 0, lz = 0, lx = 0, ly = 0;
+            check(SUCCEEDED(ps->Load(stg)) &&
+                  SUCCEEDED(board->get_B_X(&lb)) && approx(lb, 2.25) &&
+                  SUCCEEDED(board->get_Zoom(&lz)) && approx(lz, 2.0) &&
+                  SUCCEEDED(board->get_ViewCenterX(&lx)) && approx(lx, 1.25) &&
+                  SUCCEEDED(board->get_ViewCenterY(&ly)) && approx(ly, -0.25),
+                  "Load restores the points and the view");
+            stg->Release();
+        }
+
+        // A storage with only the points stream (a deck saved by an older
+        // build): the points load and the view is the default one.
+        IStorage *old = NULL;
+        old = scratch_storage();
+        if (old) {
+            IStream *pack = NULL;
+            double pts[8] = { -1.0, -0.5, 0.5, 1.0, 1.5, -1.0, 0.0, 2.0 };
+            if (SUCCEEDED(old->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(pts, sizeof pts, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            board->put_Zoom(4.0);
+            double ld = 0, lz = 0;
+            check(SUCCEEDED(ps->Load(old)) &&
+                  SUCCEEDED(board->get_D_X(&ld)) && approx(ld, 0.0) &&
+                  SUCCEEDED(board->get_Zoom(&lz)) && approx(lz, 1.0),
+                  "a points-only storage loads and leaves the default view");
+            old->Release();
+        }
         ps->Release();
+    }
+
+    // The picture handed to the slide (EMF through IDataObject) follows the view.
+    IDataObject *data = NULL;
+    hr = board->QueryInterface(IID_IDataObject, (void **)&data);
+    check(SUCCEEDED(hr) && data != NULL, "IDataObject is available");
+    if (data) {
+        FORMATETC fe = { (CLIPFORMAT)CF_ENHMETAFILE, NULL, DVASPECT_CONTENT, -1, TYMED_ENHMF };
+        board->ResetView();
+        UINT n1 = 0, n2 = 0;
+        BYTE *b1 = emf_bits(data, &fe, &n1);
+        board->put_Zoom(2.0);
+        BYTE *b2 = emf_bits(data, &fe, &n2);
+        check(b1 && b2 && n1 > 0 && n2 > 0, "the control renders an EMF at both zooms");
+        check(b1 && b2 && (n1 != n2 || memcmp(b1, b2, n1) != 0),
+              "the EMF differs between zoom 1 and zoom 2");
+        if (b1) free(b1);
+        if (b2) free(b2);
+        board->ResetView();
+        data->Release();
     }
 
     board->Release();

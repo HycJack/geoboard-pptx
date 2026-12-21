@@ -40,6 +40,15 @@ library GeoBoardLib
         [propget, id(10), helpstring("y of the intersection E")] HRESULT E_Y([out, retval] double *value);
         [propget, id(11), helpstring("radius of the circle")] HRESULT Radius([out, retval] double *value);
         [id(100), helpstring("Restore the starting construction")] HRESULT Reset(void);
+        // The view: which part of the world is shown. zoom is clamped by the
+        // control to [0.25, 8]; 1 is the default box.
+        [propget, id(12), helpstring("x of the world point at the centre of the view")] HRESULT ViewCenterX([out, retval] double *value);
+        [propput, id(12)] HRESULT ViewCenterX([in] double value);
+        [propget, id(13), helpstring("y of the world point at the centre of the view")] HRESULT ViewCenterY([out, retval] double *value);
+        [propput, id(13)] HRESULT ViewCenterY([in] double value);
+        [propget, id(14), helpstring("zoom, 1 = the default box")] HRESULT Zoom([out, retval] double *value);
+        [propput, id(14)] HRESULT Zoom([in] double value);
+        [id(101), helpstring("Restore the default view")] HRESULT ResetView(void);
     };
 
     [

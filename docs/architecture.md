@@ -95,8 +95,23 @@ seen here with a renamed CLSID and is fixed by writing the locale keys.
 ## Persistence
 
 `IPersistStorage::Save` writes the four points as raw `Pt[4]` into the stream
-`GeoBoard` of the control's storage inside the `.pptx`; `Load` reads them back.
-`InitNew` starts the default construction the first time.
+`GeoBoard` of the control's storage inside the `.pptx`, and the view
+(`cx`, `cy`, `zoom` as three doubles) into `GeoBoardView`; `Load` reads both
+back. The view stream is optional: a deck written by an older build has only
+`GeoBoard`, loads its points and gets the default view. A non-finite value or
+a zoom outside `[0.25, 8]` in either stream is ignored, not trusted.
+`InitNew` starts the default construction and view the first time.
+
+## The view
+
+`ViewState { cx, cy, zoom }` feeds `make_view(w, h, vs)`: the world box is
+`kViewW / zoom` by `kViewH / zoom` around the centre, and `view_scale` gives
+pixels per unit. `px`/`py` place a world point in the client area with the
+same box centred in the control; `view_to_world` is their inverse, used by
+dragging and by zoom-about-cursor. `zoom_about(w, h, x, y, zoom)` computes
+the world point under the pixel first, then sets the centre so that point
+stays under it; the wheel scales the zoom by `1.2^steps`, and a middle-button
+drag shifts the centre by the cursor delta divided by the scale.
 
 ## Drag handling
 

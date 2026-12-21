@@ -48,15 +48,20 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   it asks for through `IDataObject::GetData`); the picture is refreshed when a
   drag ends.
 - The construction is scriptable: `IGeoBoard` exposes the four points
-  read/write, `E_X`, `E_Y`, `Radius` read-only and `Reset()`, and the control
+  read/write, `E_X`, `E_Y`, `Radius` read-only and `Reset()`, plus the view
+  (`ViewCenterX`, `ViewCenterY`, `Zoom`, `ResetView()`), and the control
   raises a `Change(what)` event. See [`docs/automation.md`](docs/automation.md)
   for the property table, the event and how to reach them.
+- In a slide show the wheel zooms about the cursor and a middle-button drag
+  pans; the view is stored in the presentation, so a saved deck reopens with
+  it.
 
 ## What does not
 
-- The construction is fixed: four points, the circle, the line and E. No zoom,
-  panning or new objects yet.
-- The picture on the slide is refreshed when a drag ends, not while it runs.
+- The construction is fixed: four points, the circle, the line and E. No
+  further objects can be added.
+- The picture on the slide is refreshed when a drag or view change ends, not
+  while it runs.
 - `Slide.Shapes("GeoBoard1").OLEFormat.Object` in PowerPoint returns a shell
   object without the control's own properties (PowerPoint's wrapper, not the
   control's scripting: the same call through the CLSID works). Details in
@@ -112,9 +117,12 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
 - `AddOLEObject(60, 60, 400, 300, "GeoBoard.Control")` inserts `GeoBoard1`.
 - In a slide show, mouse input drags B; the saved deck keeps the moved
   construction (`scripts\smoke-test.ps1` reports the drag and the saved file).
+- A posted `WM_MOUSEWHEEL` in a slide show zooms to 1.2 about the cursor, and
+  the saved deck's `GeoBoardView` stream holds the new zoom and centre
+  (checked by reading `ppt/activeX/activeX1.bin` from the saved `.pptx`).
 - In Normal view, single and double clicks do not call `DoVerb`; in a slide
   show PowerPoint calls `DoVerb(-5)` and creates the control window.
-- `tools\selftest.exe`: 30 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 47 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, and the `Change` event for a put
   and for `Reset` through the connection point.
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting

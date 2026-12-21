@@ -121,7 +121,7 @@ construction.
   methods dispatch onto the same helpers the vtable uses. A
   `IConnectionPointContainer` plus `IGeoBoardEvents::Change(BSTR)` raise
   `"point"`, `"reset"` and `"drag"` after the state has changed.
-- Checked: `tools/selftest.exe` (30 checks, 0 failed) — direct interface,
+- Checked: `tools/selftest.exe` (47 checks, 0 failed) — direct interface,
   `GetIDsOfNames`/`Invoke` put and get, an unknown name failing, the
   connection point advised and both `Change("point")` and `Change("reset")`
   received.
@@ -210,11 +210,37 @@ failure there makes the container report the save as failed while closing.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
 
+## Fixed (view round)
+
+### 20. The view was hard-coded into `make_view`
+
+The world box was four literals in `make_view`; there was no way to zoom or
+pan, and the EMF the slide shows was always the whole box.
+
+- Fix: `View { x0, y0, x1, y1 }` is computed from `ViewState { cx, cy, zoom }`
+  (`make_view(w, h, vs)`), `view_to_world` is its inverse for dragging,
+  `zoom_about` keeps the world point under the cursor when the wheel turns,
+  and a middle-button drag pans. `draw_board` and the EMF render both take
+  the view state, so the picture on the slide follows. `Zoom`,
+  `ViewCenterX`, `ViewCenterY` and `ResetView` expose the same values to
+  automation and the view is saved in its own `GeoBoardView` stream.
+- Checked: `selftest.exe` (47 checks, 0 failed) — defaults, set, a zoom
+  outside [0.25, 8] refused, a non-finite centre refused, a save/load
+  round-trip through a real `IStorage`, a points-only storage (older deck)
+  loading with the default view, and the EMF changing between zoom 1 and
+  2. In PowerPoint, a posted `WM_MOUSEWHEEL` in a slide show was saved into
+  `ppt/activeX/activeX1.bin`: the `GeoBoardView` stream exists and holds
+  `zoom = 1.2` and the shifted centre (`cy = -0.69999999999999996`).
+
 ## Not changed (deliberately)
 
 - `IEnumOLEVERB` stays `E_NOTIMPL`; PowerPoint does not ask.
 - `GetData` is only implemented for the two metafile formats PowerPoint asks
   for; `SetData` stays `E_NOTIMPL`.
+- The zoom limits [0.25, 8] are fixed constants; there is no property page to
+  change them.
+- `EnumConnectionPoints` still returns one connection point; adding a second
+  source is a later change.
 - `GEOCTL_TRACE` still uses `fopen` per call; it is a debug switch, not a
   shipping path.
 - PowerPoint's `OLEFormat.Object` shell exposes only `IDispatch`'s methods and
@@ -230,7 +256,9 @@ failure there makes the container report the save as failed while closing.
   saves `board.pptx`.
 - Slide-show drag and reopen were re-run after the fixes (see README
   "Verified").
-- Scripting round: `tools\selftest.exe` → `30 checks, 0 failed`; the CLSID
+- View round: a posted WM_MOUSEWHEEL in a slide show left `zoom = 1.2` in the
+  saved deck's `GeoBoardView` stream; `selftest.exe` → `47 checks, 0 failed`.
+- Scripting round: `tools\selftest.exe` → `47 checks, 0 failed`; the CLSID
   automation in a PowerShell host reads `A_X = -1.6`, sets `B_X = 2.5`,
   `Reset()` restores `B_X = 1.2`; `LoadRegTypeLib` resolves the control's
   library for all five locales tried.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 — 2026-12-21
+
+- View: `ViewCenterX`, `ViewCenterY`, `Zoom` (read/write) and `ResetView`
+  on `IGeoBoard`; the wheel zooms about the cursor and a middle-button drag
+  pans in a slide show.
+- The view is persisted in its own `GeoBoardView` stream; a deck saved by an
+  older build loads its points and gets the default view.
+- `Change(what)` also reports `"view"` when the wheel, a pan or automation
+  changes the view.
+- `tools/selftest.cpp` now has 47 checks, including a save/load round-trip
+  through a scratch `IStorage` and the EMF changing with the zoom.
+
 ## 0.2.0 — 2026-12-21
 
 - `IGeoBoard` is a dual interface: `A_X`…`D_Y` read/write, `E_X`, `E_Y`,

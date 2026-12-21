@@ -35,7 +35,8 @@ enum {
     DISPID_A_X = 1, DISPID_A_Y, DISPID_B_X, DISPID_B_Y,
     DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
-    DISPID_RESET = 100
+    DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM,
+    DISPID_RESET = 100, DISPID_RESET_VIEW
 };
 
 static const char *kProgID = "GeoBoard.Control";
@@ -78,6 +79,16 @@ static bool line_circle(const Board &b, Pt *out) {
 
 // ---- rendering -----------------------------------------------------------
 
+// The view: which part of the world the control shows. With a zoom of 1 the
+// world box is [-5.8, 5.8] x [-5.0, 3.6], centred on (0, -0.7).
+struct ViewState {
+    double cx, cy;   // world point at the centre of the view
+    double zoom;     // 1 = the default box, larger shows less of the world
+};
+static const double kViewW = 11.6, kViewH = 8.6;
+static const double kViewDefaultCx = 0.0, kViewDefaultCy = -0.7, kViewDefaultZoom = 1.0;
+static const double kZoomMin = 0.25, kZoomMax = 8.0;
+
 struct View {
     double x0, y0, x1, y1;   // world box shown
     int w, h;
@@ -87,13 +98,20 @@ struct View {
     float py(double y) const { return (float)((y1 - y) * s + (h - (y1 - y0) * s) / 2); }
 };
 
-static View make_view(int w, int h) {
+// pixels per world unit for a zoom; independent of the centre
+static double view_scale(int w, int h, double zoom) {
+    double sx = w * zoom / kViewW, sy = h * zoom / kViewH;
+    return (sx < sy ? sx : sy) * 0.92;
+}
+
+static View make_view(int w, int h, const ViewState &vs) {
     View v;
     v.w = w;
     v.h = h;
-    v.x0 = -5.8; v.y0 = -5.0; v.x1 = 5.8; v.y1 = 3.6;
-    double sx = w / (v.x1 - v.x0), sy = h / (v.y1 - v.y0);
-    v.s = (float)(sx < sy ? sx : sy) * 0.92f;
+    double halfw = kViewW / (2 * vs.zoom), halfh = kViewH / (2 * vs.zoom);
+    v.x0 = vs.cx - halfw; v.x1 = vs.cx + halfw;
+    v.y0 = vs.cy - halfh; v.y1 = vs.cy + halfh;
+    v.s = (float)view_scale(w, h, vs.zoom);
     return v;
 }
 
@@ -138,8 +156,8 @@ static bool clip_line(double ax, double ay, double bx, double by,
     return true;
 }
 
-static void draw_board(const Board &b, HDC dc, int w, int h) {
-    View v = make_view(w, h);
+static void draw_board(const Board &b, const ViewState &vs, HDC dc, int w, int h) {
+    View v = make_view(w, h, vs);
     RECT all = { 0, 0, w, h };
     FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
     SetBkMode(dc, TRANSPARENT);
@@ -234,6 +252,13 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_E_Y(double *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Radius(double *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE Reset(void) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_ViewCenterX(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_ViewCenterX(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_ViewCenterY(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_ViewCenterY(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Zoom(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_Zoom(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE ResetView(void) = 0;
 };
 
 class GeoCtl;
@@ -444,6 +469,9 @@ class GeoCtl : public IOleObject,
         return m_typeInfo;
     }
     double coord_value(int id) const {
+        if (id == DISPID_VIEW_CX) return m_view.cx;
+        if (id == DISPID_VIEW_CY) return m_view.cy;
+        if (id == DISPID_ZOOM) return m_view.zoom;
         const Pt p[4] = { m_board.A, m_board.B, m_board.C, m_board.D };
         if (id >= DISPID_A_X && id <= DISPID_D_Y) {
             const Pt &q = p[(id - DISPID_A_X) / 2];
@@ -456,6 +484,51 @@ class GeoCtl : public IOleObject,
         }
         if (id == DISPID_RADIUS) return circle_radius(m_board);
         return 0.0;
+    }
+    // Change the view; false when the value is not usable (not finite, or a
+    // zoom outside [kZoomMin, kZoomMax]). The view is redrawn and the client
+    // is told, exactly as after a drag.
+    bool set_view_value(int id, double v) {
+        if (!_finite(v)) return false;
+        if (id == DISPID_ZOOM) {
+            if (v < kZoomMin || v > kZoomMax) return false;
+            m_view.zoom = v;
+        } else if (id == DISPID_VIEW_CX) {
+            m_view.cx = v;
+        } else if (id == DISPID_VIEW_CY) {
+            m_view.cy = v;
+        } else {
+            return false;
+        }
+        changed_view();
+        return true;
+    }
+    void changed_view() {
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("view");
+    }
+    // Zoom about a pixel of the client area: the world point under the cursor
+    // stays under the cursor.
+    void zoom_about(int w, int h, int x, int y, double zoom) {
+        if (zoom < kZoomMin) zoom = kZoomMin;
+        if (zoom > kZoomMax) zoom = kZoomMax;
+        if (zoom == m_view.zoom) return;
+        Pt anchor = view_to_world(make_view(w, h, m_view), x, y);
+        double s = view_scale(w, h, zoom);
+        double halfw = kViewW / (2 * zoom), halfh = kViewH / (2 * zoom);
+        double offx = (w - 2 * halfw * s) / 2, offy = (h - 2 * halfh * s) / 2;
+        m_view.zoom = zoom;
+        m_view.cx = anchor.x + halfw - (x - offx) / s;
+        m_view.cy = anchor.y - halfh + (y - offy) / s;
+        changed_view();
+    }
+    void reset_view() {
+        m_view.cx = kViewDefaultCx;
+        m_view.cy = kViewDefaultCy;
+        m_view.zoom = kViewDefaultZoom;
+        changed_view();
     }
     void set_coord_value(int id, double v) {
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
@@ -511,9 +584,16 @@ class GeoCtl : public IOleObject,
                 if (result) VariantInit(result);
                 return S_OK;
             }
+            if (id == DISPID_RESET_VIEW) {
+                reset_view();
+                if (result) VariantInit(result);
+                return S_OK;
+            }
         }
         if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
-            if (id < DISPID_A_X || id > DISPID_D_Y) return DISP_E_MEMBERNOTFOUND;
+            bool point = id >= DISPID_A_X && id <= DISPID_D_Y;
+            bool view = id >= DISPID_VIEW_CX && id <= DISPID_ZOOM;
+            if (!point && !view) return DISP_E_MEMBERNOTFOUND;
             if (!dp || dp->cArgs < 1 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
             VARIANT val;
             VariantInit(&val);
@@ -522,10 +602,14 @@ class GeoCtl : public IOleObject,
             double v = val.dblVal;
             VariantClear(&val);
             if (!_finite(v)) return DISP_E_BADPARAMCOUNT;
-            set_coord_value((int)id, v);
+            if (point) {
+                set_coord_value((int)id, v);
+            } else if (!set_view_value((int)id, v)) {
+                return DISP_E_BADPARAMCOUNT;
+            }
             return S_OK;
         }
-        if (id >= DISPID_A_X && id <= DISPID_RADIUS) {
+        if (id >= DISPID_A_X && id <= DISPID_ZOOM) {
             if (result) {
                 VariantInit(result);
                 result->vt = VT_R8;
@@ -570,6 +654,20 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP get_Radius(double *v) { return get_value(DISPID_RADIUS, v); }
     STDMETHODIMP Reset(void) {
         reset_board();
+        return S_OK;
+    }
+    STDMETHODIMP get_ViewCenterX(double *v) { return get_value(DISPID_VIEW_CX, v); }
+    STDMETHODIMP put_ViewCenterX(double v) {
+        return set_view_value(DISPID_VIEW_CX, v) ? S_OK : E_INVALIDARG;
+    }
+    STDMETHODIMP get_ViewCenterY(double *v) { return get_value(DISPID_VIEW_CY, v); }
+    STDMETHODIMP put_ViewCenterY(double v) {
+        return set_view_value(DISPID_VIEW_CY, v) ? S_OK : E_INVALIDARG;
+    }
+    STDMETHODIMP get_Zoom(double *v) { return get_value(DISPID_ZOOM, v); }
+    STDMETHODIMP put_Zoom(double v) { return set_view_value(DISPID_ZOOM, v) ? S_OK : E_INVALIDARG; }
+    STDMETHODIMP ResetView(void) {
+        reset_view();
         return S_OK;
     }
 
@@ -720,19 +818,35 @@ class GeoCtl : public IOleObject,
         note("Load");
         if (!storage) return E_POINTER;
         IStream *st = NULL;
-        if (FAILED(storage->OpenStream(L"GeoBoard", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) || !st)
-            return S_OK;
-        Pt pts[4];
-        ULONG read = 0;
-        if (SUCCEEDED(st->Read(pts, sizeof pts, &read)) && read == sizeof pts) {
-            bool ok = true;
-            for (int i = 0; i < 4; i++)
-                if (!_finite(pts[i].x) || !_finite(pts[i].y)) ok = false;
-            if (ok) {
-                m_board.A = pts[0]; m_board.B = pts[1]; m_board.C = pts[2]; m_board.D = pts[3];
+        if (SUCCEEDED(storage->OpenStream(L"GeoBoard", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) && st) {
+            Pt pts[4];
+            ULONG read = 0;
+            if (SUCCEEDED(st->Read(pts, sizeof pts, &read)) && read == sizeof pts) {
+                bool ok = true;
+                for (int i = 0; i < 4; i++)
+                    if (!_finite(pts[i].x) || !_finite(pts[i].y)) ok = false;
+                if (ok) {
+                    m_board.A = pts[0]; m_board.B = pts[1]; m_board.C = pts[2]; m_board.D = pts[3];
+                }
             }
+            st->Release();
         }
-        st->Release();
+        // The view lives in its own stream so a presentation saved by a build
+        // without one still loads, with the default view.
+        m_view.cx = kViewDefaultCx;
+        m_view.cy = kViewDefaultCy;
+        m_view.zoom = kViewDefaultZoom;
+        st = NULL;
+        if (SUCCEEDED(storage->OpenStream(L"GeoBoardView", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &st)) && st) {
+            double v[3] = { 0, 0, 0 };
+            ULONG read = 0;
+            if (SUCCEEDED(st->Read(v, sizeof v, &read)) && read == sizeof v &&
+                _finite(v[0]) && _finite(v[1]) && _finite(v[2]) &&
+                v[2] >= kZoomMin && v[2] <= kZoomMax) {
+                m_view.cx = v[0]; m_view.cy = v[1]; m_view.zoom = v[2];
+            }
+            st->Release();
+        }
         m_dirty = FALSE;
         Invalidate();
         return S_OK;
@@ -751,6 +865,13 @@ class GeoCtl : public IOleObject,
         st->Write(pts, sizeof pts, NULL);
         st->Commit(STGC_DEFAULT);
         st->Release();
+        IStream *vs = NULL;
+        if (SUCCEEDED(storage->CreateStream(L"GeoBoardView", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &vs)) && vs) {
+            double v[3] = { m_view.cx, m_view.cy, m_view.zoom };
+            vs->Write(v, sizeof v, NULL);
+            vs->Commit(STGC_DEFAULT);
+            vs->Release();
+        }
         m_dirty = FALSE;
         return S_OK;
     }
@@ -760,13 +881,13 @@ class GeoCtl : public IOleObject,
     // IDataObject: PowerPoint renders the control on a slide from the
     // presentation data (EMF / metafile picture) it asks for here; refusing
     // showed the red-X placeholder.
-    static HENHMETAFILE render_emf(const Board &b, int w, int h) {
+    static HENHMETAFILE render_emf(const Board &b, const ViewState &vs, int w, int h) {
         HDC ref = GetDC(NULL);
         // rclFrame is in 0.01 mm units; the pixels are at 96 dpi.
         RECT rc = { 0, 0, w * 2540 / 96, h * 2540 / 96 };
         HDC dc = CreateEnhMetaFileA(ref, NULL, &rc, "GeoBoard\0\0");
         if (!dc) { ReleaseDC(NULL, ref); return NULL; }
-        draw_board(b, dc, w, h);
+        draw_board(b, vs, dc, w, h);
         HENHMETAFILE emf = CloseEnhMetaFile(dc);
         ReleaseDC(NULL, ref);
         return emf;
@@ -793,7 +914,7 @@ class GeoCtl : public IOleObject,
         int w, h;
         pixel_size(&w, &h);
         if (fmt->cfFormat == CF_ENHMETAFILE && (fmt->tymed & TYMED_ENHMF)) {
-            HENHMETAFILE emf = render_emf(m_board, w, h);
+            HENHMETAFILE emf = render_emf(m_board, m_view, w, h);
             if (!emf) return E_FAIL;
             stg->tymed = TYMED_ENHMF;
             stg->hEnhMetaFile = emf;
@@ -801,7 +922,7 @@ class GeoCtl : public IOleObject,
             return S_OK;
         }
         if (fmt->cfFormat == CF_METAFILEPICT && (fmt->tymed & TYMED_MFPICT)) {
-            HENHMETAFILE emf = render_emf(m_board, w, h);
+            HENHMETAFILE emf = render_emf(m_board, m_view, w, h);
             if (!emf) return E_FAIL;
             HDC ref = GetDC(NULL);
             HMETAFILE hmf = NULL;
@@ -942,7 +1063,7 @@ class GeoCtl : public IOleObject,
         HDC mem = CreateCompatibleDC(target);
         HBITMAP bmp = CreateCompatibleBitmap(target, w, h);
         HGDIOBJ old = SelectObject(mem, bmp);
-        draw_board(m_board, mem, w, h);
+        draw_board(m_board, m_view, mem, w, h);
         BitBlt(target, rc->left, rc->top, w, h, mem, 0, 0, SRCCOPY);
         SelectObject(mem, old);
         DeleteObject(bmp);
@@ -962,7 +1083,10 @@ class GeoCtl : public IOleObject,
     RECT m_rect;
     SIZEL m_extent;
     Board m_board;
+    ViewState m_view = { kViewDefaultCx, kViewDefaultCy, kViewDefaultZoom };
     int m_drag = -1;
+    int m_pan = 0;          // middle-button pan in progress
+    int m_panx = 0, m_pany = 0;  // last cursor position while panning
     IAdviseSink *m_advise = NULL;
     ITypeInfo *m_typeInfo;
     ITypeInfo *m_classInfo = NULL;
@@ -1278,7 +1402,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         int cw = 560, ch = 360;
         client_size(&cw, &ch);
-        View v = make_view(cw, ch);
+        View v = make_view(cw, ch, m_view);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
         Pt pts[4];
         free_points(m_board, pts);
@@ -1296,10 +1420,22 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSEMOVE: {
+        if (m_pan) {
+            int cw = 560, ch = 360;
+            client_size(&cw, &ch);
+            View v = make_view(cw, ch, m_view);
+            int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
+            m_view.cx -= (x - m_panx) / v.s;
+            m_view.cy += (y - m_pany) / v.s;
+            m_panx = x; m_pany = y;
+            m_dirty = TRUE;
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return 0;
+        }
         if (m_drag < 0) return 0;
         int cw = 560, ch = 360;
         client_size(&cw, &ch);
-        View v = make_view(cw, ch);
+        View v = make_view(cw, ch, m_view);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
         Pt p = view_to_world(v, x, y);
         switch (m_drag) {
@@ -1315,17 +1451,44 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP:
         end_drag(true);
         return 0;
+    // Middle-button drag pans the view; the wheel zooms about the cursor.
+    case WM_MBUTTONDOWN: {
+        m_pan = 1;
+        m_panx = (int)(short)LOWORD(lp);
+        m_pany = (int)(short)HIWORD(lp);
+        SetCapture(m_hwnd);
+        return 0;
+    }
+    case WM_MBUTTONUP:
+        if (m_pan) {
+            m_pan = 0;
+            if (GetCapture() == m_hwnd) ReleaseCapture();
+            changed_view();
+        }
+        return 0;
+    case WM_MOUSEWHEEL: {
+        int cw = 560, ch = 360;
+        client_size(&cw, &ch);
+        POINT p;
+        p.x = (int)(short)LOWORD(lp);
+        p.y = (int)(short)HIWORD(lp);
+        ScreenToClient(m_hwnd, &p);
+        double steps = GET_WHEEL_DELTA_WPARAM(wp) / (double)WHEEL_DELTA;
+        zoom_about(cw, ch, p.x, p.y, m_view.zoom * pow(1.2, steps));
+        return 0;
+    }
     // Lost capture (Alt-Tab, another window grabbed the mouse) or a modal loop
     // ended the drag: keep what was dragged so far and tell the client.
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
         end_drag(true);
+        if (m_pan) { m_pan = 0; changed_view(); }
         return 0;
     case WM_SETCURSOR: {
         if (LOWORD(lp) != HTCLIENT) return DefWindowProcA(m_hwnd, msg, wp, lp);
         int cw = 560, ch = 360;
         client_size(&cw, &ch);
-        View v = make_view(cw, ch);
+        View v = make_view(cw, ch, m_view);
         POINT p;
         GetCursorPos(&p);
         ScreenToClient(m_hwnd, &p);
