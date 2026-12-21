@@ -6,7 +6,38 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-61, newest first).
+the file (findings 20-62, newest first).
+
+## Fixed (gesture round)
+
+### 62. Undo (or Reset, Load, a put) during a drag left the drag running on a popped snapshot
+
+A drag pushes one snapshot the first time the point really moves
+(`m_dragPushed = true`), and the moves after that do not push again. Undo
+(`Ctrl+Z` through `TranslateAccelerator`, or the automation `Undo()`) called
+while the mouse button was still down popped that snapshot and restored the
+board, but left `m_drag` and `m_dragPushed` set. The next mouse move therefore
+went on dragging the point from the restored place **without** pushing a
+snapshot: the rest of the drag could no longer be undone, and the mouse-up
+raised `Change("drag")` for a gesture whose earlier half had already been
+taken back. `Reset`/`FitView`/a coordinate put/a `Load` during a drag had the
+same stale `m_dragPushed`/`m_panPushed`; a pan during a `Reset` kept panning
+after the view had been replaced.
+
+- Fix: `cancel_gesture()` (new): ends a drag and a pan in progress — clears
+  `m_drag`/`m_dragPushed`, `m_pan`/`m_panPushed` and releases the mouse
+  capture — and is called by every change that replaces the state from
+  outside the gesture: `pop_undo`, `reset_board`, `reset_view`, `fit_view`,
+  `set_coord_value`, `set_point`, and `start_fresh` (`Load`/`InitNew`). The
+  mouse button may still be down; its release then sees no gesture.
+- Checked: `tools\selftest.cpp` — inside the `FakeSite` activation block (a
+  real `GeoBoardControlWindow`, 300x200): `WM_LBUTTONDOWN` on A, a moving
+  `WM_MOUSEMOVE`, then `Undo()` → A is back at -1.6 and a further
+  `WM_MOUSEMOVE` moves nothing (`Undo during a drag takes it back and ends it:
+  the next mouse move moves nothing`). **Before the fix the same check failed**
+  (probe: with `cancel_gesture()` removed from `pop_undo`, `188 checks, 1
+  failed` on exactly that line); with it `188 checks, 0 failed` (was 187).
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
 
 ## Fixed (re-entrancy round)
 

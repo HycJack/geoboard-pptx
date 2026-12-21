@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.31.0 — 2026-12-22
+
+- Undo, Reset, FitView, a coordinate put or a Load while a drag or pan is in
+  progress now ends that gesture (`cancel_gesture()`): before, the drag kept
+  writing after its undo snapshot had been popped, so the rest of the drag
+  could not be undone and the mouse-up raised `Change("drag")` for a change
+  already taken back (finding 62).
+- `tools\selftest.cpp` 187 → 188 checks, 0 failed (the new check fails without
+  the fix); `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
+
 ## 0.30.0 — 2026-12-22
 
 - New automation method `SetPoint(index, x, y)` (DISPID 104): moves one free

@@ -202,8 +202,10 @@ the same way and a view stream past it loads the default view. `SetPoint`
 arrive reversed): both coordinates move in one call, one `Undo` takes the move
 back, it leaves no second undo step, a bad index or a coordinate above 1e6 is
 refused with nothing moved, a move to the point's own place saves nothing, and
-too few arguments answer `DISP_E_BADPARAMCOUNT`. It
-prints one line per check (187 checks) and exits non-zero if any failed.
+too few arguments answer `DISP_E_BADPARAMCOUNT`. An `Undo` during a drag is
+checked too: it takes the drag back and ends the gesture, so the next mouse
+move moves nothing (finding 62). It
+prints one line per check (188 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

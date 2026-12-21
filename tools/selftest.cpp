@@ -1662,6 +1662,42 @@ int main(void) {
             check(SUCCEEDED(hd) && uiAfterDeactivate == 0 && SUCCEEDED(hu) &&
                   site2->uiActive == 1 && site2->live == 1 && IsWindow(wnd2),
                   "DoVerb(UIACTIVATE) makes an in-place active object UI-active again (finding 58)");
+            // A gesture that is in progress ends when Undo replaces the state
+            // it was changing (finding 62): the drag's snapshot is popped, so
+            // the next mouse move must not go on dragging the point.
+            {
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                while (board->Undo() == S_OK) {}
+                RECT r2 = { 10, 20, 310, 220 };
+                ipo->SetObjectRects(&r2, &r2);
+                // The client pixel of A for a 300x200 client at the default
+                // view (the same arithmetic as make_view in geo_ctl.cpp).
+                double cw = 300, ch = 200, s;
+                double sx = cw / 11.6, sy = ch / 8.6;
+                s = (sx < sy ? sx : sy) * 0.92;
+                double x0 = -5.8, x1 = 5.8, y0 = -5.0, y1 = 3.6;
+                int ax = (int)((-1.6 - x0) * s + (cw - (x1 - x0) * s) / 2 + 0.5);
+                int ay = (int)((y1 - (-0.9)) * s + (ch - (y1 - y0) * s) / 2 + 0.5);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(ax, ay));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 40, ay - 20));
+                double dragA = 0;
+                board->get_A_X(&dragA);
+                HRESULT hu2 = board->Undo();
+                double undoA = 0;
+                board->get_A_X(&undoA);
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 80, ay - 40));
+                double afterA = 0;
+                board->get_A_X(&afterA);
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(ax + 80, ay - 40));
+                check(SUCCEEDED(hu2) && !approx(dragA, -1.6) && approx(undoA, -1.6) &&
+                      approx(afterA, -1.6),
+                      "Undo during a drag takes it back and ends it: the next mouse move moves nothing");
+            }
+            board->Reset();
+            board->ResetView();
+            { RECT r3 = { 10, 20, 310, 220 }; ipo->SetObjectRects(&r3, &r3); }
             h = act->SetClientSite(NULL);
             check(SUCCEEDED(h) && site2->live == 0 && site2->uiActive == 0 && !IsWindow(wnd2),
                   "SetClientSite(NULL) deactivates the in-place object before dropping the site");

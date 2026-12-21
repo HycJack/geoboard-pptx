@@ -130,6 +130,14 @@ sink and the `advf` flags in locals across the `OnViewChange` call: a sink may
 call `SetAdvise` from inside the notification, so the ONLYONCE cleanup runs
 only when `m_advise` is still that sink (finding 61).
 
+A drag or pan pushes one undo snapshot when it first changes something. Any
+change that replaces the state from outside the gesture — `pop_undo`,
+`reset_board`, `reset_view`, `fit_view`, `set_coord_value`, `set_point`,
+`start_fresh` — calls `cancel_gesture()` first, which clears the drag/pan
+state and releases the mouse capture (finding 62): the gesture's snapshot is
+gone with the change, so the mouse can no longer go on dragging a point that
+could not be undone.
+
 ## Registration and the type library
 
 `DllRegisterServer` writes the CLSID, `InprocServer32`, `Control`,

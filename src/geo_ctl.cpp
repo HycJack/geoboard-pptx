@@ -903,7 +903,26 @@ class GeoCtl : public IOleObject,
         m_undo[m_undoN].snap = m_snap;
         ++m_undoN;
     }
+    // A gesture in progress ends when the state it was changing is replaced
+    // from elsewhere (Undo, Reset, a load): the snapshot the drag/pan pushed is
+    // gone with the change, so carrying on would write a drag that can no
+    // longer be undone and would end with a Change("drag") for a change that
+    // was already taken back (finding 62). The mouse may still be down; its
+    // release then sees no gesture.
+    void cancel_gesture() {
+        if (m_drag >= 0) {
+            m_drag = -1;
+            m_dragPushed = false;
+            if (m_hwnd && GetCapture() == m_hwnd) ReleaseCapture();
+        }
+        if (m_pan) {
+            m_pan = 0;
+            m_panPushed = false;
+            if (m_hwnd && GetCapture() == m_hwnd) ReleaseCapture();
+        }
+    }
     bool pop_undo() {
+        cancel_gesture();
         if (m_undoN <= 0) return false;
         --m_undoN;
         m_board = m_undo[m_undoN].b;
@@ -922,6 +941,7 @@ class GeoCtl : public IOleObject,
     // undo step and one Change("view"), and a view that already frames it is
     // no change at all.
     void fit_view() {
+        cancel_gesture();
         double r = circle_radius(m_board);
         double x0 = m_board.A.x - r, x1 = m_board.A.x + r;
         double y0 = m_board.A.y - r, y1 = m_board.A.y + r;
@@ -983,6 +1003,7 @@ class GeoCtl : public IOleObject,
     // dirty flag on the slide and no Change event. A host that writes the value
     // it has just read must not make PowerPoint ask to save the deck.
     void reset_view() {
+        cancel_gesture();
         if (m_view.cx == kViewDefaultCx && m_view.cy == kViewDefaultCy && m_view.zoom == kViewDefaultZoom)
             return;
         push_undo();
@@ -1019,6 +1040,7 @@ class GeoCtl : public IOleObject,
         Pt *q = p[(id - DISPID_A_X) / 2];
         double *field = ((id - DISPID_A_X) % 2 == 0) ? &q->x : &q->y;
         if (*field == v) return;
+        cancel_gesture();
         push_undo();
         *field = v;
         m_dirty = TRUE;
@@ -1039,6 +1061,7 @@ class GeoCtl : public IOleObject,
         next.x = x;
         next.y = y;
         if (same_point(*p[index], next)) return true;   // nothing changed: no undo, no event
+        cancel_gesture();
         push_undo();
         *p[index] = next;
         m_dirty = TRUE;
@@ -1048,6 +1071,7 @@ class GeoCtl : public IOleObject,
         return true;
     }
     void reset_board() {
+        cancel_gesture();
         if (same_board(m_board, Board())) return;
         push_undo();
         m_board = Board();
@@ -1540,6 +1564,7 @@ class GeoCtl : public IOleObject,
     // the default construction, the default view, snapping off, an empty undo
     // history, no selection and no gesture in progress.
     void start_fresh() {
+        cancel_gesture();
         m_board = Board();
         m_view.cx = kViewDefaultCx;
         m_view.cy = kViewDefaultCy;
