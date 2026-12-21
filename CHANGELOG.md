@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.0 — 2026-12-22
+
+- A coordinate write is refused when |v| > 1e6: at 1e308 the radius came out
+  `Infinity` and `E_X` read `NaN` (finding 51). `coord_usable` is used by the
+  interface, by `IDispatch::Invoke` and by `Load` (a stream holding such a
+  point loads the default construction).
+- `put_A_X` … `put_D_Y` refuse a bad value with `E_INVALIDARG` like `put_Zoom`
+  and `put_Snap`, instead of `DISP_E_BADPARAMCOUNT` from the vtable
+  (finding 52); `IDispatch::Invoke` keeps `DISP_E_BADPARAMCOUNT`.
+- `tools\selftest.cpp` 122 → 126 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all eighteen checks `True`.
+
 ## 0.21.0 — 2026-12-22
 
 - `Ctrl`+arrows pan the view by a tenth of its visible width or height (a fifth

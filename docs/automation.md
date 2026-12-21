@@ -51,9 +51,11 @@ a `ResetView` on the default view do nothing at all: no event, no undo step,
 and the control stays clean.
 
 A write is refused (`E_INVALIDARG` through the interface, `DISP_E_BADPARAMCOUNT`
-through `IDispatch`) when the value is not finite; `NaN` never reaches the
-board. Reading `E_X`/`E_Y` when line CD misses the circle gives `NaN`, the same
-way the drawing omits E in that case.
+through `IDispatch`) when the value is not finite or its magnitude is above
+1e6 (the radius is a square root of a square, so a larger coordinate would
+overflow it to infinity and turn E into NaN); the old value stays and `NaN`
+never reaches the board. Reading `E_X`/`E_Y` when line CD misses the circle
+gives `NaN`, the same way the drawing omits E in that case.
 
 The event has one sink at a time: a second `Advise` answers
 `CONNECT_E_ADVISELIMIT`, and `Unadvise` must be called with the cookie returned
@@ -182,8 +184,11 @@ fires at once and `ADVF_ONLYONCE` ends the advice after the first change.
 `OnMnemonic` answers `S_FALSE`; `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` drops the
 undo history; `Draw` refuses a null `hdc` or `bounds` with `E_POINTER` and
 another aspect with `DV_E_DVASPECT`; `Ctrl`+arrows pan the view through
-`TranslateAccelerator` (a tenth of it, a fifth with Shift, one undo step). It
-prints one line per check (122 checks) and exits non-zero if any failed.
+`TranslateAccelerator` (a tenth of it, a fifth with Shift, one undo step).
+A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
+magnitude above 1e6 (which would overflow the radius); through `IDispatch`
+the same refusal is `DISP_E_BADPARAMCOUNT`. It
+prints one line per check (126 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

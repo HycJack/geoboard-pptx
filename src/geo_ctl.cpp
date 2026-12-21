@@ -101,6 +101,13 @@ static double snap_coord(double v, double step) {
 static bool snap_usable(double v) {
     return _finite(v) && (v == 0.0 || (v >= kSnapMin && v <= kSnapMax));
 }
+// A free point's coordinate: finite and small enough that the derived values
+// stay finite. The radius is a square root of a square, so a magnitude near
+// 1e200 overflows it to infinity and turns E into NaN (a write of 1e308 did
+// exactly that: Radius read Infinity, E_X read NaN). The view is 11.6 wide at
+// zoom 1, so 1e6 is far outside anything a board draws.
+static const double kCoordMax = 1e6;
+static bool coord_usable(double v) { return _finite(v) && v >= -kCoordMax && v <= kCoordMax; }
 
 // Undo: the previous construction, view and grid step. The stack lives in the
 // control (not in the slide), so it survives a save but not a reload.
@@ -927,6 +934,9 @@ class GeoCtl : public IOleObject,
             VariantClear(&val);
             if (!_finite(v)) return DISP_E_BADPARAMCOUNT;
             if (point) {
+                // Same bound as the interface: a magnitude the construction
+                // cannot keep finite is refused, not stored (finding 51).
+                if (!coord_usable(v)) return DISP_E_BADPARAMCOUNT;
                 set_coord_value((int)id, v);
             } else if (id == DISPID_SNAP) {
                 if (!set_snap_value(v)) return DISP_E_BADPARAMCOUNT;
@@ -961,10 +971,12 @@ class GeoCtl : public IOleObject,
         return S_OK;
     }
     HRESULT put_value(int id, double value) {
-        // A coordinate from automation is checked like a loaded one: NaN or
-        // infinite would be drawn and dragged as garbage.
-        if (!_finite(value)) return DISP_E_BADPARAMCOUNT;
-        if (id == DISPID_SNAP) return set_snap_value(value) ? S_OK : DISP_E_BADPARAMCOUNT;
+        // A coordinate from automation is checked like a loaded one: NaN,
+        // infinite, or a magnitude that would overflow the derived values is
+        // refused. The interface answers E_INVALIDARG, which is what the
+        // documented contract says (put_Zoom and put_Snap answer the same);
+        // IDispatch maps the same refusal to DISP_E_BADPARAMCOUNT.
+        if (!coord_usable(value)) return E_INVALIDARG;
         set_coord_value(id, value);
         return S_OK;
     }
@@ -1254,7 +1266,7 @@ class GeoCtl : public IOleObject,
             if (SUCCEEDED(st->Read(pts, sizeof pts, &read)) && read == sizeof pts) {
                 bool ok = true;
                 for (int i = 0; i < 4; i++)
-                    if (!_finite(pts[i].x) || !_finite(pts[i].y)) ok = false;
+                    if (!coord_usable(pts[i].x) || !coord_usable(pts[i].y)) ok = false;
                 if (ok) {
                     m_board.A = pts[0]; m_board.B = pts[1]; m_board.C = pts[2]; m_board.D = pts[3];
                 }

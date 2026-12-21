@@ -6,9 +6,49 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-50, newest first).
+the file (findings 20-52, newest first).
+
+## Fixed (bounds round)
+
+### 52. A refused coordinate answered two different codes
+
+`put_A_X` (and the other three points) went through `put_value`, which
+answered `DISP_E_BADPARAMCOUNT` for a non-finite value even when called
+through the interface's vtable, while `put_Zoom` and `put_Snap` answered
+`E_INVALIDARG` on the same kind of refusal, and `docs/automation.md` documents
+`E_INVALIDARG` for the interface. A caller distinguishing the two could not
+rely on either.
+
+- Fix: `put_value` answers `E_INVALIDARG`; `IDispatch::Invoke` keeps
+  `DISP_E_BADPARAMCOUNT` for the same refusal.
+- Checked: `tools\selftest.cpp` — `put_A_X(NaN) is refused with E_INVALIDARG`
+  (was `FAILED(...)`, which did not check the code); `126 checks, 0 failed`.
+
+### 51. A huge finite coordinate turned Radius into Infinity and E into NaN
+
+Writes were checked for finiteness only, so `A_X = 1e308` was accepted and the
+circle radius (a square root of a sum of squares) came out `Infinity` while
+`E_X` read `NaN` — the same garbage the NaN check was meant to prevent, only
+arriving from a finite number. The load path had the same hole: a points
+stream with such a value loaded it.
+
+- Fix: `coord_usable(v)` (finite and |v| <= 1e6) is used by the interface
+  (`put_value` → `E_INVALIDARG`), by `IDispatch::Invoke`
+  (`DISP_E_BADPARAMCOUNT`) and by `Load` (the stream loads the default
+  construction, like the NaN stream). The view is 11.6 wide at zoom 1, so
+  1e6 is far outside anything the board shows.
+- Checked: `tools\selftest.cpp` — `a coordinate too large to keep Radius and E
+  finite is refused` (A_X = 1e308 and B_Y = -1e200 refused, A_X stays -1.6,
+  Radius stays finite and positive), `a coordinate inside the bound is
+  accepted` (999999.0), `Invoke B_X = 1e7 is refused with
+  DISP_E_BADPARAMCOUNT and leaves 2.5`, `a points stream with a coordinate too
+  large loads the default construction`; `126 checks, 0 failed`. Before the
+  fix, the COM probe read `radius=Infinity ex=NaN` after `A_X = 1e308`.
+  `scripts\smoke-test.ps1` re-run: all eighteen checks `True`.
+- Round summary: `tools\selftest.exe` → `126 checks, 0 failed` (was 122).
 
 ## Fixed (focus/pan round)
+
 
 ### 50. release_focus looked for the host with GetParent alone
 

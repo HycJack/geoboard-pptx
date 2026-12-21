@@ -216,8 +216,17 @@ int main(void) {
 
     // A coordinate that is not a number must be refused, like an invalid
     // stored construction (audit finding 9).
-    check(FAILED(board->put_A_X(sqrt(-1.0))), "put_A_X(NaN) is refused");
+    check(board->put_A_X(sqrt(-1.0)) == E_INVALIDARG, "put_A_X(NaN) is refused with E_INVALIDARG");
     check(SUCCEEDED(board->get_A_X(&a_x)) && approx(a_x, -1.6), "A_X is unchanged after the refused put");
+    // The same for a finite value that would overflow what the construction
+    // derives from it (finding 51): Radius read Infinity and E_X NaN before.
+    double r_ok = 0;
+    check(board->put_A_X(1e308) == E_INVALIDARG && board->put_B_Y(-1e200) == E_INVALIDARG &&
+          SUCCEEDED(board->get_A_X(&a_x)) && approx(a_x, -1.6) &&
+          SUCCEEDED(board->get_Radius(&r_ok)) && r_ok == r_ok && r_ok > 0 && r_ok < 1e6,
+          "a coordinate too large to keep Radius and E finite is refused");
+    check(SUCCEEDED(board->put_A_X(999999.0)) && SUCCEEDED(board->put_A_X(-1.6)),
+          "a coordinate inside the bound is accepted");
 
     // The view: defaults, set, refusals, ResetView.
     double vx = 0, vy = 0, zoom = 0;
@@ -265,6 +274,17 @@ int main(void) {
         check(SUCCEEDED(hr) && result.vt == VT_R8 && approx(result.dblVal, 2.5),
               "Invoke DISPATCH_PROPERTYGET B_X returns 2.5");
         VariantClear(&result);
+
+        // The same bound through IDispatch: DISP_E_BADPARAMCOUNT, B_X keeps 2.5.
+        VARIANT huge_arg;
+        VariantInit(&huge_arg);
+        huge_arg.vt = VT_R8;
+        huge_arg.dblVal = 1e7;
+        DISPPARAMS huge_params = { &huge_arg, NULL, 1, 0 };
+        hr = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &huge_params, NULL, NULL, NULL);
+        double kept = 0;
+        check(hr == DISP_E_BADPARAMCOUNT && SUCCEEDED(board->get_B_X(&kept)) && approx(kept, 2.5),
+              "Invoke B_X = 1e7 is refused with DISP_E_BADPARAMCOUNT and leaves 2.5");
 
         // A name that does not exist must fail, not answer.
         LPOLESTR bogus = (LPOLESTR)L"NoSuchProperty";
@@ -851,6 +871,27 @@ int main(void) {
                   SUCCEEDED(board->get_A_X(&ba)) && approx(ba, -1.6),
                   "a points stream with NaN loads the default construction");
             bad->Release();
+        }
+        // Same for a finite coordinate too large to keep Radius finite: a
+        // stream written by an older build (or by hand) cannot bring the
+        // Infinity back in (finding 51).
+        IStorage *huge = scratch_storage();
+        if (huge) {
+            IStream *pack = NULL;
+            double pts[8] = { -1.0, -0.5, 0.5, 1.0, 1.5, -1.0, 0.0, 2.0 };
+            pts[0] = 1e308;
+            if (SUCCEEDED(huge->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(pts, sizeof pts, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            board->put_A_X(4.0);
+            double ha = 0, hr2 = 0;
+            check(SUCCEEDED(ps->Load(huge)) &&
+                  SUCCEEDED(board->get_A_X(&ha)) && approx(ha, -1.6) &&
+                  SUCCEEDED(board->get_Radius(&hr2)) && hr2 == hr2 && hr2 > 0 && hr2 < 1e6,
+                  "a points stream with a coordinate too large loads the default construction");
+            huge->Release();
         }
 
         // InitNew puts a used object back in its initial state and marks it

@@ -132,8 +132,10 @@ seen here with a renamed CLSID and is fixed by writing the locale keys.
 (`cx`, `cy`, `zoom` and the grid step `snap` as four doubles) into
 `GeoBoardView`; `Load` reads both back. `Load` starts from the default
 construction and the default view, so a storage without the points stream, or
-with a non-finite point, loads the defaults rather than keeping what the
-control held before (finding 38). The view stream is optional: a deck
+with a non-finite or out-of-bound point (`coord_usable`: finite and
+|v| <= 1e6, the bound an automation write is held to as well), loads the
+defaults rather than keeping what the
+control held before (findings 38 and 51). The view stream is optional: a deck
 written by an older build has only `GeoBoard`, loads its points and gets the
 default view. A 24-byte view stream (three doubles, written before the grid
 existed) loads its view with the grid off. A non-finite value, a zoom outside
