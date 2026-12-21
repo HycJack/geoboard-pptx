@@ -2389,6 +2389,18 @@ int main(void) {
             IEnumFORMATETC *none = NULL;
             check(d2->EnumFormatEtc(DATADIR_SET, &none) == E_NOTIMPL && none == NULL,
                   "EnumFormatEtc(DATADIR_SET) is refused");
+            // Finding 86: the documented results of IDataObject::EnumFormatEtc
+            // separate E_INVALIDARG (a direction that is not a direction at
+            // all) from E_NOTIMPL (a valid direction the object does not
+            // support, DATADIR_SET here). Answering E_NOTIMPL for 7 or 3 told
+            // the caller the direction was understood and not offered, when it
+            // was never a direction.
+            IEnumFORMATETC *badDir = NULL;
+            check(d2->EnumFormatEtc(3, &badDir) == E_INVALIDARG && badDir == NULL,
+                  "EnumFormatEtc refuses a direction that is neither GET nor SET with E_INVALIDARG (finding 86)");
+            badDir = NULL;
+            check(d2->EnumFormatEtc(7, &badDir) == E_INVALIDARG && badDir == NULL,
+                  "EnumFormatEtc refuses an undefined direction value with E_INVALIDARG (finding 86)");
         }
         FORMATETC canon;
         FORMATETC withptd = emf;

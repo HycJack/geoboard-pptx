@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.58.0 — 2026-12-22
+
+- `EnumFormatEtc` now answers `E_INVALIDARG` for a direction that is neither
+  `DATADIR_GET` nor `DATADIR_SET` (finding 86); it used to answer `E_NOTIMPL`
+  for every value except `DATADIR_GET`, telling a caller its invalid direction
+  was understood. `DATADIR_SET` still answers `E_NOTIMPL`.
+- `tools\selftest.cpp` 302 → 304 checks, 0 failed (both fail against the
+  0.57.0 DLL: `304 checks, 2 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.57.0 — 2026-12-22
 
 - `GetCanonicalFormatEtc` now answers `DATA_S_SAMEFORMATETC` in both `ptd`

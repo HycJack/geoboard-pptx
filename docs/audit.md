@@ -6,8 +6,27 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-85, newest first; feature rounds are titled `Added` and
+the file (findings 20-86, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (enumeration direction round)
+
+### 86. `EnumFormatEtc` answered `E_NOTIMPL` for a direction that is not a direction
+
+`IDataObject::EnumFormatEtc` documents two different refusals: `E_INVALIDARG`
+for a `dwDirection` that is not one of the defined values, and `E_NOTIMPL` for
+a valid direction the object does not support. The control tested only
+`direction != DATADIR_GET` and answered `E_NOTIMPL` for everything else, so a
+caller that passed 3 or 7 was told the direction had been understood and simply
+was not offered.
+
+- Fix: `EnumFormatEtc` answers `E_INVALIDARG` (with `*ppem` set to `NULL`)
+  unless the direction is `DATADIR_GET` or `DATADIR_SET`; `DATADIR_SET` still
+  answers `E_NOTIMPL`, because `SetData` is not implemented.
+- Checked: `tools\selftest.cpp` (302 → 304 checks, 0 failed): directions 3 and
+  7 both answer `E_INVALIDARG` and leave the out pointer `NULL`. Against the
+  0.57.0 DLL both fail (`304 checks, 2 failed`: both answered `E_NOTIMPL`).
+  Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (canonical format round)
 

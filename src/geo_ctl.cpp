@@ -2045,6 +2045,13 @@ class GeoCtl : public IOleObject,
         note("EnumFormatEtc");
         if (!out) return E_POINTER;
         *out = NULL;
+        // The documented results separate the two refusals: a direction that
+        // is not a direction at all (DATADIR_GET | DATADIR_SET, or any other
+        // value) is E_INVALIDARG; a valid direction the control has nothing to
+        // list for — DATADIR_SET, since SetData is not implemented — is
+        // E_NOTIMPL. Answering E_NOTIMPL for 3 or 7 told the caller the
+        // direction was understood (finding 86).
+        if (direction != DATADIR_GET && direction != DATADIR_SET) return E_INVALIDARG;
         if (direction != DATADIR_GET) return E_NOTIMPL;
         CtlFormatEnum *e = new (std::nothrow) CtlFormatEnum();
         if (!e) return E_OUTOFMEMORY;

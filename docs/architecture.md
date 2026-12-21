@@ -63,9 +63,11 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   cleared and answers `DATA_S_SAMEFORMATETC` in both `ptd` cases, refusing an
   `lindex` other than -1 with `DV_E_LINDEX` (finding 85), and
   `QueryGetData` accepts exactly what `GetData` serves: `DVASPECT_CONTENT`,
-  `lindex = -1` and the format's TYMED. `SetData`, `GetDataHere` and
-  `EnumFormatEtc(DATADIR_SET)` remain `E_NOTIMPL`; the `DAdvise` family
-  answers `OLE_E_ADVISENOTSUPPORTED`.
+  `lindex = -1` and the format's TYMED. A direction that is neither
+  `DATADIR_GET` nor `DATADIR_SET` answers `E_INVALIDARG`, the documented
+  answer for a value that is not a direction (finding 86);
+  `SetData`, `GetDataHere` and `EnumFormatEtc(DATADIR_SET)` remain
+  `E_NOTIMPL`; the `DAdvise` family answers `OLE_E_ADVISENOTSUPPORTED`.
 - In a slide show PowerPoint calls `DoVerb(-5)` (`OLEIVERB_INPLACEACTIVATE`),
   which activates in place through `IOleInPlaceSite::GetWindowContext`. Its
   clip rect and `OLEINPLACEFRAMEINFO` are required out parameters; NULL there
