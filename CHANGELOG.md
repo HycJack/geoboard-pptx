@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.42.0 — 2026-12-22
+
+- Redo: new read-only `CanRedo` (DISPID 18, `VARIANT_BOOL`) and method
+  `Redo` (DISPID 105), and `Ctrl+Y` / `Ctrl+Shift+Z` in a slide show. `Undo`
+  now keeps the state it replaced on a second stack (32 deep like the undo
+  stack), so `Redo` walks forward again; a new change discards that history,
+  a Redo raises `Change("redo")`, and Undo undoes a Redo. `DISCARDUNDOSTATE`,
+  `InitNew` and `Load` clear both stacks. Declared after `HasIntersection` so
+  the existing vtable slots keep their order.
+- `tools\selftest.cpp` 233 → 244 checks, 0 failed. `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
+
 ## 0.41.0 — 2026-12-22
 
 - New read-only property `HasIntersection` (DISPID 17, `VARIANT_BOOL`): TRUE

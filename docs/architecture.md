@@ -314,6 +314,16 @@ stack lives in the control, not in the slide: `IPersistStorage` stores the
 construction and the view, not the history, and `Load` clears the history and
 the selection once it has read the streams (finding 31).
 
+Redo (0.42.0) is a second ring of the same size (`m_redo`, `m_redoN`) that
+`pop_undo()` fills with the state it replaces before restoring the undo
+snapshot; `redo()` moves the state it replaces onto the undo ring and
+restores the newest redo snapshot, raising `Change("redo")` with the same
+dirty/invalidate/view notification as undo. `push_undo()` clears the redo
+ring on every new change (there is no more future to walk into), and
+`DISCARDUNDOSTATE`, `InitNew` and `Load` clear both. `Ctrl+Y` and
+`Ctrl+Shift+Z` in `key_command` call `redo()` and fall through to the host
+when the ring is empty, the same rule `Ctrl+Z` follows.
+
 ## Files
 
 - `src/geo_ctl.cpp` — everything: model, drawing, the COM object, the

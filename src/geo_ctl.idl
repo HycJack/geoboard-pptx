@@ -74,6 +74,11 @@ library GeoBoardLib
         // first. Declared after SetPoint so the existing vtable slots keep
         // their order.
         [propget, id(17), helpstring("TRUE when line CD meets the circle, so E exists")] HRESULT HasIntersection([out, retval] VARIANT_BOOL *value);
+        // Redo: walk forward again through the states Undo popped, until a
+        // new change discards that history. Declared after HasIntersection so
+        // the existing vtable slots keep their order.
+        [propget, id(18), helpstring("TRUE when Redo has something to restore")] HRESULT CanRedo([out, retval] VARIANT_BOOL *value);
+        [id(105), helpstring("Redo the change Undo took back; S_FALSE when there is nothing to redo")] HRESULT Redo(void);
     };
 
     [

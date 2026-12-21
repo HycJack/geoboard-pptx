@@ -26,6 +26,8 @@ values derived from them are read-only.
 | `Snap` | 15 | double | get/put | grid step, 0 = off; a value in [0.05, 5] is accepted, the grid is drawn and drags/nudges land on it |
 | `CanUndo` | 16 | VARIANT_BOOL | get | true while there is a change to undo |
 | `Undo` | 102 | method | call | undo the last change; `S_FALSE` (DISP_ID 102 through `IDispatch` returns `S_FALSE`) when the stack is empty |
+| `CanRedo` | 18 | VARIANT_BOOL | get | true while there is an undone change `Redo` can restore |
+| `Redo` | 105 | method | call | redo the change `Undo` took back; `S_FALSE` when there is nothing to redo; a new change clears what Redo could restore |
 | `FitView` | 103 | method | call | centre and zoom the view so the circle and the four points (and E, while the line meets the circle) all fit, with a tenth to spare; one undo step, no-op when the view already frames it |
 | `SetPoint` | 104 | method | call | move one free point (0 = A, 1 = B, 2 = C, 3 = D) to (x, y) in one call: one undo step and one `Change("point")`; a bad index, a non-finite or out-of-range coordinate is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with nothing moved, and a move to the point's own place is a no-op |
 | `HasIntersection` | 17 | VARIANT_BOOL | get | true while line CD meets the circle at A through B, so `E_X`/`E_Y` are numbers rather than `NaN`; read-only |
@@ -81,11 +83,16 @@ The control keeps a stack of the last 32 states it replaced (the four points,
 the view and the grid step). One snapshot is saved per gesture: a drag or a
 pan saves once, when it first moves something. `Undo` pops one state and
 restores all three parts; the change raises `Change("undo")` and marks the
-control dirty. A write that stores the same value (`A_X = -1.6` when A is
+control dirty. `Undo` keeps the state it replaced on a second stack of 32, so
+`Redo` (or `Ctrl+Y`, or `Ctrl+Shift+Z` in a slide show) walks forward again
+through what was undone and raises `Change("redo")`. A new change discards
+that redo history, and `Undo` undoes a `Redo` like any other change. A write
+that stores the same value (`A_X = -1.6` when A is
 already there) and a `Reset` on an unchanged construction save nothing. In a
 slide show `Ctrl+Z` does the same through the keyboard path the other keys
 use (`key_command`); with an empty stack the key is left to the host, so the
-host's own undo still works until the board has something to undo. A drag
+host's own undo still works until the board has something to undo (the same
+for `Ctrl+Y` with nothing to redo). A drag
 that ends on the point where it started — with a grid on, a drag inside one
 cell — is no step at all. The stack lives in the control, not in the slide:
 saving and reopening the deck restores the construction and the view, but a
@@ -112,7 +119,9 @@ view, snapping off, empty history, no selection) and marks it dirty.
   or the `G` key,
 - `"drag"` — a drag in a slide show moved a point and ended (a click that only
   selects a point moves nothing: no event, and no save request to the slide),
-- `"undo"` — `Undo` or `Ctrl+Z` restored a snapshot.
+- `"undo"` — `Undo` or `Ctrl+Z` restored a snapshot,
+- `"redo"` — `Redo`, `Ctrl+Y` or `Ctrl+Shift+Z` put back a state `Undo` had
+  taken back.
 
 The event source is reachable through `IConnectionPointContainer`; the
 connection point's IID is `{A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` and the
@@ -208,10 +217,10 @@ back, it leaves no second undo step, a bad index or a coordinate above 1e6 is
 refused with nothing moved, a move to the point's own place saves nothing, and
 too few arguments answer `DISP_E_BADPARAMCOUNT`. An `Undo` during a drag is
 checked too: it takes the drag back and ends the gesture, so the next mouse
-move moves nothing (finding 62). The metafile picture format is requested and played back, too: it used to hang the caller (finding 69). IViewObject2::GetExtent is checked for the content size and for refusing an aspect it does not draw (finding 70). SetObjectRects is checked for clipping the window to the intersection with the clip rect and dropping the region again (finding 71). HasIntersection (id 17) is checked as TRUE on the default board, FALSE with E_X NaN when line CD misses the circle, TRUE again after the line is moved back, read through IDispatch as VT_BOOL with a put refused. A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68). A key pressed during a drag (zoom, nudge,
+move moves nothing (finding 62). The metafile picture format is requested and played back, too: it used to hang the caller (finding 69). IViewObject2::GetExtent is checked for the content size and for refusing an aspect it does not draw (finding 70). SetObjectRects is checked for clipping the window to the intersection with the clip rect and dropping the region again (finding 71). HasIntersection (id 17) is checked as TRUE on the default board, FALSE with E_X NaN when line CD misses the circle, TRUE again after the line is moved back, read through IDispatch as VT_BOOL with a put refused. Redo is checked too (0.42.0): an empty redo stack answers S_FALSE, Undo leaves the state it replaced available to Redo, two Redos walk back forward, Undo undoes a Redo, a new change discards the redo history, names 105/18 through IDispatch, and Ctrl+Y redoes while Ctrl+Shift+Z with nothing to redo goes to the host; Undo then Redo raise Change("undo") then Change("redo"). A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (233 checks) and exits non-zero if any failed. It
+prints one line per check (244 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 

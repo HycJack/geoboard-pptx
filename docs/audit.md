@@ -8,6 +8,40 @@ The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
 the file (findings 20-71, newest first).
 
+## Added (redo round)
+
+### 0.42.0 — Redo, the inverse of Undo
+
+Not a fix: `Undo` popped the last snapshot and threw it away, so once a
+change was undone there was no way back to it except doing it again.
+`Undo` now also keeps the state it replaced on a second stack (32 deep,
+like the undo stack) and the new `Redo` / `CanRedo` (DISPID 105 / 18, and
+`Ctrl+Y` / `Ctrl+Shift+Z` in a slide show) walk forward again:
+
+- `Undo` pushes the state it replaces onto the redo stack, then restores the
+  undo snapshot; `Redo` pushes the state it replaces onto the undo stack
+  (without discarding the rest of the redo history) and restores the newest
+  redo snapshot. Neither clears the other stack it is not touching, so a
+  Redo is itself undoable.
+- A new change (`push_undo`) clears the redo stack: what Redo could restore
+  no longer follows from the new state. `DISCARDUNDOSTATE`, `InitNew` and
+  `Load` clear both stacks.
+- `Redo` raises `Change("redo")`, so a client that follows undo hears the
+  way back too. With nothing to redo `Redo` answers `S_FALSE` and `Ctrl+Y`
+  leaves the key to the host, the same rule `Ctrl+Z` already had.
+- Declared after `HasIntersection` in the IDL and the class, so the existing
+  vtable slots keep their order.
+
+Checked in `tools\selftest.cpp` (233 → 244 checks, 0 failed): an empty redo
+stack answers `CanRedo = FALSE` / `Redo = S_FALSE`; `Undo` leaves the state
+it replaced available to `Redo`; two Redos walk forward through two undone
+puts; `Undo` takes a Redo back one step at a time; a new change discards the
+redo history; `GetIDsOfNames` gives 105 and 18; `Invoke` Redo restores with
+`S_FALSE` when empty and `CanRedo` reads `VT_BOOL`; `TranslateAccelerator`
+takes `Ctrl+Y` and leaves `Ctrl+Shift+Z` with nothing to redo to the host;
+`Undo` then `Redo` raise `Change("undo")` then `Change("redo")`.
+`scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
+
 ## Added (intersection flag round)
 
 ### 0.41.0 — `HasIntersection`, a read-only flag for E

@@ -104,6 +104,8 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetPoint(long index, double x, double y) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_HasIntersection(VARIANT_BOOL *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_CanRedo(VARIANT_BOOL *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Redo(void) = 0;
 };
 
 static int g_checks, g_failed;
@@ -1005,9 +1007,115 @@ int main(void) {
                       approx(cy1, cy0),
                       "one Undo takes the keyboard pan back");
             }
+            // Ctrl+Y redoes what Ctrl+Z took back, and Ctrl+Shift+Z does too.
+            {
+                double a_kb = 0;
+                board->get_A_X(&a_kb);
+                board->put_A_X(a_kb + 1.0);
+                MSG k;
+                ZeroMemory(&k, sizeof k);
+                k.message = WM_KEYDOWN;
+                k.wParam = 'Z';
+                ZeroMemory(ks, sizeof ks);
+                ks[VK_CONTROL] |= 0x80;
+                SetKeyboardState(ks);
+                ipa->TranslateAccelerator(&k);
+                ZeroMemory(up, sizeof up);
+                SetKeyboardState(up);
+                double a_undone = 0, a_redone = 0, a_redone2 = 0;
+                board->get_A_X(&a_undone);
+                ZeroMemory(ks, sizeof ks);
+                ks[VK_CONTROL] |= 0x80;
+                SetKeyboardState(ks);
+                k.wParam = 'Y';
+                HRESULT hy = ipa->TranslateAccelerator(&k);
+                ZeroMemory(up, sizeof up);
+                SetKeyboardState(up);
+                board->get_A_X(&a_redone);
+                ZeroMemory(ks, sizeof ks);
+                ks[VK_CONTROL] |= 0x80;
+                ks[VK_SHIFT] |= 0x80;
+                SetKeyboardState(ks);
+                k.wParam = 'Z';
+                HRESULT hsz = ipa->TranslateAccelerator(&k);
+                ZeroMemory(up, sizeof up);
+                SetKeyboardState(up);
+                board->get_A_X(&a_redone2);
+                check(approx(a_undone, a_kb) && hy == S_OK && approx(a_redone, a_kb + 1.0) &&
+                      hsz == S_FALSE && approx(a_redone2, a_kb + 1.0),
+                      "TranslateAccelerator takes Ctrl+Y to redo, and Ctrl+Shift+Z with nothing to redo is the host's");
+            }
             ipa->Release();
         }
         board->put_Snap(0.0);
+        while (board->Undo() == S_OK) {}
+
+        // Redo (0.42.0): the states Undo pops are kept, so Redo walks forward
+        // again; a new change discards that history. Redo is itself undoable.
+        {
+            double ra = 0, r1 = 0, r2 = 0;
+            VARIANT_BOOL rcan = VARIANT_TRUE;
+            while (board->Redo() == S_OK) {}
+            check(SUCCEEDED(board->get_CanRedo(&rcan)) && rcan == VARIANT_FALSE &&
+                  board->Redo() == S_FALSE,
+                  "an empty redo stack answers CanRedo = FALSE and Redo = S_FALSE");
+            board->get_A_X(&ra);
+            board->put_A_X(ra + 1.0);
+            board->put_A_X(ra + 2.0);
+            board->Undo();
+            board->Undo();
+            check(SUCCEEDED(board->get_CanRedo(&rcan)) && rcan == VARIANT_TRUE,
+                  "Undo leaves the state it replaced available to Redo");
+            board->Redo();
+            board->get_A_X(&r1);
+            board->Redo();
+            board->get_A_X(&r2);
+            check(approx(r1, ra + 1.0) && approx(r2, ra + 2.0) &&
+                  SUCCEEDED(board->get_CanRedo(&rcan)) && rcan == VARIANT_FALSE,
+                  "two Redos walk forward again through the two undone puts");
+            check(board->Undo() == S_OK && SUCCEEDED(board->get_A_X(&r1)) &&
+                  approx(r1, ra + 1.0) && board->Undo() == S_OK &&
+                  SUCCEEDED(board->get_A_X(&r2)) && approx(r2, ra),
+                  "Undo takes a Redo back, one step at a time");
+            board->Redo();
+            board->put_A_X(ra + 7.0);
+            check(SUCCEEDED(board->get_CanRedo(&rcan)) && rcan == VARIANT_FALSE &&
+                  board->Redo() == S_FALSE,
+                  "a new change discards the redo history");
+            // Through IDispatch: names, the boolean property and the method.
+            IDispatch *d3 = NULL;
+            if (SUCCEEDED(board->QueryInterface(IID_IDispatch, (void **)&d3)) && d3) {
+                LPOLESTR rname = (LPOLESTR)L"Redo";
+                LPOLESTR rcanName = (LPOLESTR)L"CanRedo";
+                DISPID rids = 0, rcids = 0;
+                check(SUCCEEDED(d3->GetIDsOfNames(IID_NULL, &rname, 1, LOCALE_USER_DEFAULT, &rids)) &&
+                      rids == 105 &&
+                      SUCCEEDED(d3->GetIDsOfNames(IID_NULL, &rcanName, 1, LOCALE_USER_DEFAULT, &rcids)) &&
+                      rcids == 18,
+                      "GetIDsOfNames(Redo) is 105 and CanRedo is 18");
+                DISPPARAMS empty = { NULL, NULL, 0, 0 };
+                VARIANT res;
+                VariantInit(&res);
+                check(d3->Invoke(105, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &empty, NULL, NULL, NULL) ==
+                          S_FALSE,
+                      "Invoke Redo with nothing to redo answers S_FALSE");
+                board->Undo();   // the put_A_X(ra + 7.0) is now on the redo stack
+                check(SUCCEEDED(d3->Invoke(105, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &empty, NULL, NULL, NULL)) &&
+                      SUCCEEDED(board->get_A_X(&r1)) && approx(r1, ra + 7.0) &&
+                      SUCCEEDED(d3->Invoke(18, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &empty, &res, NULL, NULL)) &&
+                      res.vt == VT_BOOL && res.boolVal == VARIANT_FALSE,
+                      "Invoke Redo restores the change and CanRedo reads FALSE as a BOOL");
+                VariantClear(&res);
+                board->Undo();
+                VariantInit(&res);
+                check(SUCCEEDED(d3->Invoke(18, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &empty, &res, NULL, NULL)) &&
+                      res.vt == VT_BOOL && res.boolVal == VARIANT_TRUE,
+                      "CanRedo reads TRUE as a BOOL with something to redo");
+                VariantClear(&res);
+                d3->Release();
+            }
+        }
+        while (board->Redo() == S_OK) {}
         while (board->Undo() == S_OK) {}
     }
 
@@ -1094,10 +1202,17 @@ int main(void) {
         board->put_ViewCenterX(0.0);
         board->Reset();        // the construction is already the default one
         check(sink->changes == 3, "writes of the values already stored raise no Change event");
+        // Redo (0.42.0) raises its own event, so a client that follows undo
+        // also hears the way back.
+        board->Undo();
+        bool undo_evt = sink->changes == 4 && lstrcmpA(sink->last, "undo") == 0;
+        board->Redo();
+        check(undo_evt && sink->changes == 5 && lstrcmpA(sink->last, "redo") == 0,
+              "Undo then Redo raise Change(\"undo\") then Change(\"redo\")");
         check(SUCCEEDED(cp->Unadvise(cookie)) && FAILED(cp->Unadvise(cookie)),
               "Unadvise succeeds once and fails the second time");
         board->put_B_X(1.9);
-        check(sink->changes == 3, "no event after Unadvise");
+        check(sink->changes == 5, "no event after Unadvise");
         cp->Release();
     }
     if (cpc) cpc->Release();

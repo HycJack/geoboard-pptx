@@ -41,7 +41,9 @@ enum {
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
     DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP, DISPID_CAN_UNDO,
     DISPID_HAS_INTERSECTION = 17,
-    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW, DISPID_SET_POINT
+    DISPID_CAN_REDO = 18,
+    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW, DISPID_SET_POINT,
+    DISPID_REDO = 105
 };
 
 static const char *kProgID = "GeoBoard.Control";
@@ -345,6 +347,8 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE FitView(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetPoint(long index, double x, double y) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_HasIntersection(VARIANT_BOOL *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_CanRedo(VARIANT_BOOL *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Redo(void) = 0;
 };
 
 class GeoCtl;
@@ -644,6 +648,7 @@ class GeoCtl : public IOleObject,
             // undo state; the history lives in the control, so this is where it
             // goes (finding 47).
             m_undoN = 0;
+            m_redoN = 0;
             return S_OK;
         }
         // Any other verb follows the OLE rule for implementers: an unknown
@@ -902,20 +907,28 @@ class GeoCtl : public IOleObject,
     // Undo. Every change to the construction, the view or the grid saves the
     // state it replaces (one snapshot per gesture: a drag saves once, when it
     // first moves a point). Ctrl+Z and the Undo automation method pop one.
+    // Redo (0.42.0) keeps the states Undo popped, so Ctrl+Y or Redo walks
+    // forward again until a new change discards that history.
     struct Snapshot {
         Board b;
         ViewState v;
         double snap;
     };
-    void push_undo() {
-        if (m_undoN == kUndoDepth) {
-            memmove(&m_undo[0], &m_undo[1], sizeof(Snapshot) * (kUndoDepth - 1));
-            --m_undoN;
+    void push_snap(Snapshot *stack, int &n) {
+        if (n == kUndoDepth) {
+            memmove(&stack[0], &stack[1], sizeof(Snapshot) * (kUndoDepth - 1));
+            --n;
         }
-        m_undo[m_undoN].b = m_board;
-        m_undo[m_undoN].v = m_view;
-        m_undo[m_undoN].snap = m_snap;
-        ++m_undoN;
+        stack[n].b = m_board;
+        stack[n].v = m_view;
+        stack[n].snap = m_snap;
+        ++n;
+    }
+    void push_undo() {
+        // A new change replaces the future: what Redo could have restored no
+        // longer follows from the state the change makes.
+        m_redoN = 0;
+        push_snap(m_undo, m_undoN);
     }
     // A gesture in progress ends when the state it was changing is replaced
     // from elsewhere (Undo, Reset, a load): the snapshot the drag/pan pushed is
@@ -938,6 +951,9 @@ class GeoCtl : public IOleObject,
     bool pop_undo() {
         cancel_gesture();
         if (m_undoN <= 0) return false;
+        // The state Undo is about to replace is the one Redo puts back, and
+        // the undo snapshot is used up.
+        push_snap(m_redo, m_redoN);
         --m_undoN;
         m_board = m_undo[m_undoN].b;
         m_view = m_undo[m_undoN].v;
@@ -946,6 +962,23 @@ class GeoCtl : public IOleObject,
         Invalidate();
         notify_view_change();
         fire_change("undo");
+        return true;
+    }
+    // Redo: the inverse of pop_undo. The state it replaces goes back on the
+    // undo stack (without discarding the rest of the redo history), and the
+    // newest redo snapshot is restored.
+    bool redo() {
+        cancel_gesture();
+        if (m_redoN <= 0) return false;
+        push_snap(m_undo, m_undoN);
+        --m_redoN;
+        m_board = m_redo[m_redoN].b;
+        m_view = m_redo[m_redoN].v;
+        m_snap = m_redo[m_redoN].snap;
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("redo");
         return true;
     }
     // Frame the construction: the circle at A through B and the four free
@@ -1110,6 +1143,11 @@ class GeoCtl : public IOleObject,
         // stack the key belongs to the host again.
         if ((GetKeyState(VK_CONTROL) & 0x8000) && !shift && (vk == 'Z' || vk == 'z'))
             return pop_undo();
+        // Ctrl+Y and Ctrl+Shift+Z undo the undo (redo), again only while there
+        // is something to redo; otherwise the key goes back to the host.
+        if ((GetKeyState(VK_CONTROL) & 0x8000) &&
+            ((!shift && (vk == 'Y' || vk == 'y')) || (shift && (vk == 'Z' || vk == 'z'))))
+            return redo();
         // Ctrl+arrow pans the view (Shift for a larger step). It does not need
         // a selection: panning is looking around, not moving a point.
         if (GetKeyState(VK_CONTROL) & 0x8000) {
@@ -1231,6 +1269,10 @@ class GeoCtl : public IOleObject,
                 if (result) VariantInit(result);
                 return undone ? S_OK : S_FALSE;
             }
+            if (id == DISPID_REDO) {
+                if (result) VariantInit(result);
+                return redo() ? S_OK : S_FALSE;
+            }
             if (id == DISPID_FIT_VIEW) {
                 fit_view();
                 if (result) VariantInit(result);
@@ -1287,6 +1329,14 @@ class GeoCtl : public IOleObject,
                 VariantInit(result);
                 result->vt = VT_BOOL;
                 result->boolVal = m_undoN > 0 ? VARIANT_TRUE : VARIANT_FALSE;
+            }
+            return S_OK;
+        }
+        if (id == DISPID_CAN_REDO) {
+            if (result) {
+                VariantInit(result);
+                result->vt = VT_BOOL;
+                result->boolVal = m_redoN > 0 ? VARIANT_TRUE : VARIANT_FALSE;
             }
             return S_OK;
         }
@@ -1372,6 +1422,12 @@ class GeoCtl : public IOleObject,
         return S_OK;
     }
     STDMETHODIMP Undo(void) { return pop_undo() ? S_OK : S_FALSE; }
+    STDMETHODIMP get_CanRedo(VARIANT_BOOL *v) {
+        if (!v) return E_POINTER;
+        *v = m_redoN > 0 ? VARIANT_TRUE : VARIANT_FALSE;
+        return S_OK;
+    }
+    STDMETHODIMP Redo(void) { return redo() ? S_OK : S_FALSE; }
     STDMETHODIMP FitView(void) {
         fit_view();
         return S_OK;
@@ -1653,6 +1709,7 @@ class GeoCtl : public IOleObject,
         m_view.zoom = kViewDefaultZoom;
         m_snap = 0.0;
         m_undoN = 0;
+        m_redoN = 0;
         m_sel = -1;
         m_drag = -1;
         m_dragPushed = false;
@@ -2075,6 +2132,8 @@ class GeoCtl : public IOleObject,
     int m_panx = 0, m_pany = 0;  // last cursor position while panning
     Snapshot m_undo[kUndoDepth];
     int m_undoN = 0;
+    Snapshot m_redo[kUndoDepth];
+    int m_redoN = 0;
     bool m_dragPushed = false;  // the drag in progress already saved its undo state
     bool m_panPushed = false;
     BOOL m_restoreFocus = FALSE;  // the window had the focus when it was deactivated
