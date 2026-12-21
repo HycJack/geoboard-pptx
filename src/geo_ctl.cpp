@@ -16,6 +16,7 @@
 #include <ocidl.h>
 #include <stdio.h>
 #include <math.h>
+#include <float.h>
 #include <string.h>
 #include <new>
 
@@ -87,6 +88,14 @@ static void stroke_line(HDC dc, const View &v, double ax, double ay, double bx, 
     LineTo(dc, (int)v.px(bx), (int)v.py(by));
 }
 
+// pixel to world, the inverse of View::px/py
+static Pt view_to_world(const View &v, int x, int y) {
+    Pt p;
+    p.x = v.x0 + (x - (v.w - (v.x1 - v.x0) * v.s) / 2) / v.s;
+    p.y = v.y1 - (y - (v.h - (v.y1 - v.y0) * v.s) / 2) / v.s;
+    return p;
+}
+
 // the part of an infinite line inside a box
 static bool clip_line(double ax, double ay, double bx, double by,
                       double x0, double y0, double x1, double y1,
@@ -148,7 +157,7 @@ static void draw_board(const Board &b, HDC dc, int w, int h) {
     HFONT font = CreateFontA(-16, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                              DEFAULT_PITCH, "Segoe UI");
-    HGDIOBJ oldFont = SelectObject(dc, font);
+    HGDIOBJ oldFont = font ? SelectObject(dc, font) : NULL;
     SetTextColor(dc, RGB(17, 24, 39));
 
     Pt pts[4] = { b.A, b.B, b.C, b.D };
@@ -178,14 +187,15 @@ static void draw_board(const Board &b, HDC dc, int w, int h) {
         TextOutA(dc, cx + 8, cy - 20, "E", 1);
     }
 
-    SelectObject(dc, oldFont);
-    DeleteObject(font);
+    if (oldFont) SelectObject(dc, oldFont);
+    if (font) DeleteObject(font);
 }
 
 // ---- the control ---------------------------------------------------------
 
 static void note(const char *what);
 static void note_iid(const char *what, REFIID riid);
+static void ensure_window_class();
 
 class GeoCtl : public IOleObject,
                public IOleControl,
@@ -336,12 +346,14 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP Advise(IAdviseSink *, DWORD *) { return E_NOTIMPL; }
     STDMETHODIMP Unadvise(DWORD) { return E_NOTIMPL; }
     STDMETHODIMP EnumAdvise(IEnumSTATDATA **) { return E_NOTIMPL; }
+    // The three "standard" OLEMISC flags for this control:
+    // RECOMPOSEONRESIZE | INSIDEOUT | ACTIVATEWHENVISIBLE | SETCLIENTSITEFIRST.
+    static const DWORD kMiscStatus = OLEMISC_RECOMPOSEONRESIZE | OLEMISC_INSIDEOUT |
+                                     OLEMISC_ACTIVATEWHENVISIBLE | OLEMISC_SETCLIENTSITEFIRST;
     STDMETHODIMP GetMiscStatus(DWORD aspect, DWORD *status) {
         note("GetMiscStatus");
         if (!status) return E_POINTER;
-        *status = aspect == DVASPECT_CONTENT ? (OLEMISC_INSIDEOUT | OLEMISC_ACTIVATEWHENVISIBLE |
-                                                OLEMISC_SETCLIENTSITEFIRST | OLEMISC_RECOMPOSEONRESIZE)
-                                             : 0;
+        *status = aspect == DVASPECT_CONTENT ? kMiscStatus : 0;
         return S_OK;
     }
     STDMETHODIMP SetColorScheme(LOGPALETTE *) { return E_NOTIMPL; }
@@ -376,13 +388,22 @@ class GeoCtl : public IOleObject,
 
     // IOleInPlaceObject
     STDMETHODIMP InPlaceDeactivate() {
-        if (!m_hwnd) return S_OK;
+        if (!m_hwnd) {
+            if (m_inPlaceSite) { m_inPlaceSite->Release(); m_inPlaceSite = NULL; }
+            return S_OK;
+        }
+        // Leave UI-active state while the frame pointer is still valid.
+        UIDeactivate();
         if (m_frame) { m_frame->Release(); m_frame = NULL; }
-        if (m_uiActive) UIDeactivate();
         DestroyWindow(m_hwnd);
         m_hwnd = NULL;
         m_active = FALSE;
-        if (m_inPlaceSite) { m_inPlaceSite->Release(); m_inPlaceSite = NULL; }
+        m_drag = -1;
+        if (m_inPlaceSite) {
+            m_inPlaceSite->OnInPlaceDeactivate();
+            m_inPlaceSite->Release();
+            m_inPlaceSite = NULL;
+        }
         return S_OK;
     }
     STDMETHODIMP UIDeactivate() {
@@ -437,7 +458,15 @@ class GeoCtl : public IOleObject,
         if (m_advise) m_advise->OnViewChange(DVASPECT_CONTENT, -1);
         if (m_site) m_site->SaveObject();
     }
-    STDMETHODIMP GetAdvise(DWORD *, DWORD *, IAdviseSink **sink) { if (sink) *sink = NULL; return S_OK; }
+    STDMETHODIMP GetAdvise(DWORD *aspect, DWORD *advf, IAdviseSink **sink) {
+        if (aspect) *aspect = DVASPECT_CONTENT;
+        if (advf) *advf = 0;
+        if (sink) {
+            *sink = m_advise;
+            if (m_advise) m_advise->AddRef();
+        }
+        return S_OK;
+    }
     STDMETHODIMP GetExtent(DWORD, LONG, DVTARGETDEVICE *, LPSIZEL size) {
         note("GetExtent2");
         if (!size) return E_POINTER;
@@ -458,7 +487,12 @@ class GeoCtl : public IOleObject,
         Pt pts[4];
         ULONG read = 0;
         if (SUCCEEDED(st->Read(pts, sizeof pts, &read)) && read == sizeof pts) {
-            m_board.A = pts[0]; m_board.B = pts[1]; m_board.C = pts[2]; m_board.D = pts[3];
+            bool ok = true;
+            for (int i = 0; i < 4; i++)
+                if (!_finite(pts[i].x) || !_finite(pts[i].y)) ok = false;
+            if (ok) {
+                m_board.A = pts[0]; m_board.B = pts[1]; m_board.C = pts[2]; m_board.D = pts[3];
+            }
         }
         st->Release();
         m_dirty = FALSE;
@@ -496,12 +530,14 @@ class GeoCtl : public IOleObject,
         return emf;
     }
     void pixel_size(int *w, int *h) const {
-        int pw = (int)(m_extent.cx * 96 / 2540);
-        int ph = (int)(m_extent.cy * 96 / 2540);
-        if (pw < 64) pw = 560;
-        if (ph < 64) ph = 360;
-        *w = pw;
-        *h = ph;
+        long cx = m_extent.cx, cy = m_extent.cy;
+        if (cx <= 0) cx = 560 * 2540 / 96;
+        if (cy <= 0) cy = 360 * 2540 / 96;
+        long pw = cx * 96 / 2540, ph = cy * 96 / 2540;
+        if (pw < 16) pw = 16;
+        if (ph < 16) ph = 16;
+        *w = (int)pw;
+        *h = (int)ph;
     }
     STDMETHODIMP GetData(FORMATETC *fmt, STGMEDIUM *stg) {
         if (!fmt || !stg) return E_POINTER;
@@ -578,7 +614,12 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP EnumDAdvise(IEnumSTATDATA **out) { if (out) *out = NULL; return E_NOTIMPL; }
 
   public:
-    ~GeoCtl() { InterlockedDecrement(&g_objects); if (m_advise) m_advise->Release(); }
+    ~GeoCtl() {
+        InPlaceDeactivate();
+        if (m_site) { m_site->Release(); m_site = NULL; }
+        if (m_advise) m_advise->Release();
+        InterlockedDecrement(&g_objects);
+    }
 
     HRESULT ActivateInPlace() {
         note("ActivateInPlace");
@@ -609,6 +650,7 @@ class GeoCtl : public IOleObject,
             return hr;
         }
         m_inPlaceSite->OnInPlaceActivate();
+        ensure_window_class();
         m_hwnd = CreateWindowExA(0, kClassName, "", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
                                  pos.left, pos.top, pos.right - pos.left, pos.bottom - pos.top,
                                  parent, NULL, g_hinst, this);
@@ -638,6 +680,20 @@ class GeoCtl : public IOleObject,
         }
         *w = rc.right - rc.left;
         *h = rc.bottom - rc.top;
+    }
+
+    void end_drag(bool notify) {
+        if (m_drag < 0) return;
+        {
+            char buf[160];
+            sprintf(buf, "drag end A=(%.2f,%.2f) B=(%.2f,%.2f) C=(%.2f,%.2f) D=(%.2f,%.2f)",
+                    m_board.A.x, m_board.A.y, m_board.B.x, m_board.B.y,
+                    m_board.C.x, m_board.C.y, m_board.D.x, m_board.D.y);
+            note(buf);
+        }
+        m_drag = -1;
+        if (GetCapture() == m_hwnd) ReleaseCapture();
+        if (notify) notify_view_change();
     }
 
     void RenderToDC(HDC target, const RECT *rc) {
@@ -729,9 +785,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         client_size(&cw, &ch);
         View v = make_view(cw, ch);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
-        Pt p;
-        p.x = v.x0 + (x - (cw - (v.x1 - v.x0) * v.s) / 2) / v.s;
-        p.y = v.y1 - (y - (ch - (v.y1 - v.y0) * v.s) / 2) / v.s;
+        Pt p = view_to_world(v, x, y);
         switch (m_drag) {
         case 0: m_board.A = p; break;
         case 1: m_board.B = p; break;
@@ -743,20 +797,16 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP:
-        if (m_drag >= 0) {
-            {
-                char buf[160];
-                sprintf(buf, "drag end A=(%.2f,%.2f) B=(%.2f,%.2f) C=(%.2f,%.2f) D=(%.2f,%.2f)",
-                        m_board.A.x, m_board.A.y, m_board.B.x, m_board.B.y,
-                        m_board.C.x, m_board.C.y, m_board.D.x, m_board.D.y);
-                note(buf);
-            }
-            m_drag = -1;
-            ReleaseCapture();
-            notify_view_change();
-        }
+        end_drag(true);
+        return 0;
+    // Lost capture (Alt-Tab, another window grabbed the mouse) or a modal loop
+    // ended the drag: keep what was dragged so far and tell the client.
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        end_drag(true);
         return 0;
     case WM_SETCURSOR: {
+        if (LOWORD(lp) != HTCLIENT) return DefWindowProcA(m_hwnd, msg, wp, lp);
         int cw = 560, ch = 360;
         client_size(&cw, &ch);
         View v = make_view(cw, ch);
@@ -822,7 +872,7 @@ class Factory : public IClassFactory {
     STDMETHODIMP LockServer(BOOL lock) { note("LockServer"); if (lock) InterlockedIncrement(&g_locks); else InterlockedDecrement(&g_locks); return S_OK; }
 };
 
-static void register_window_class() {
+static void ensure_window_class() {
     static bool done = false;
     if (done) return;
     WNDCLASSEXA wc = { sizeof wc };
@@ -832,8 +882,7 @@ static void register_window_class() {
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
     wc.lpszClassName = kClassName;
-    RegisterClassExA(&wc);
-    done = true;
+    if (RegisterClassExA(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS) done = true;
 }
 
 // Tracing is off in normal builds; define GEOCTL_TRACE to write the call log
@@ -867,7 +916,6 @@ BOOL APIENTRY DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_hinst = inst;
         DisableThreadLibraryCalls(inst);
-        register_window_class();
         note("loaded");
     }
     return TRUE;
@@ -918,7 +966,13 @@ STDAPI DllRegisterServer() {
     sprintf(sub, "%s\\Insertable", path);
     set_key(HKEY_CURRENT_USER, sub, NULL, "");
     sprintf(sub, "%s\\MiscStatus", path);
-    set_key(HKEY_CURRENT_USER, sub, NULL, "131473");
+    {
+        // Keep the registry in step with GetMiscStatus.
+        char misc[32];
+        sprintf(misc, "%lu", (unsigned long)(OLEMISC_RECOMPOSEONRESIZE | OLEMISC_INSIDEOUT |
+                                             OLEMISC_ACTIVATEWHENVISIBLE | OLEMISC_SETCLIENTSITEFIRST));
+        set_key(HKEY_CURRENT_USER, sub, NULL, misc);
+    }
     sprintf(sub, "%s\\ProgID", path);
     set_key(HKEY_CURRENT_USER, sub, NULL, kProgID);
     sprintf(sub, "%s\\Version", path);

@@ -22,9 +22,13 @@ if not defined VS (
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 
 :have_tools
+if "%GEOCTL_TRACE%"=="1" (
+    set "TRACE_DEF=/DGEOCTL_TRACE"
+    echo Building with GEOCTL_TRACE logging to %%TEMP%%\GeoBoard-ctl.log
+)
 midl /nologo /tlb GeoBoard.tlb geo_ctl.idl || exit /b 1
 rc /nologo /fo geo_ctl.res geo_ctl.rc || exit /b 1
-cl /nologo /LD /EHsc /O2 /D_CRT_SECURE_NO_WARNINGS geo_ctl.cpp geo_ctl.res ^
+cl /nologo /LD /EHsc /O2 /D_CRT_SECURE_NO_WARNINGS %TRACE_DEF% geo_ctl.cpp geo_ctl.res ^
     /link /DEF:geo_ctl.def /out:GeoBoard.dll ole32.lib oleaut32.lib uuid.lib user32.lib gdi32.lib advapi32.lib || exit /b 1
 del /q geo_ctl.obj geo_ctl.exp geo_ctl.lib geo_ctl.res 2>nul
 echo Built %~dp0src\GeoBoard.dll

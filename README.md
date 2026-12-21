@@ -22,6 +22,15 @@ powershell -ExecutionPolicy Bypass -File scripts\insert-slide.ps1
 `insert-slide.ps1` creates `board.pptx` next to the script with the control on
 its first slide. Open it, press **F5**, and drag A, B, C or D.
 
+`powershell -ExecutionPolicy Bypass -File scripts\smoke-test.ps1` does the
+same automatically, runs the show, posts mouse messages to the control to drag
+B from (1.2, 1.4) to (3.0, 0.0), saves the deck, and reports the saved file.
+Some machines' group policy blocks running local `.ps1` files even with
+`-ExecutionPolicy Bypass`; in that case run the same commands from the
+PowerShell console or through `-EncodedCommand`. Build with
+`set GEOCTL_TRACE=1` before `build.cmd` to record the control's COM calls in
+`%TEMP%\GeoBoard-ctl.log` (a normal build is silent).
+
 ## Only in a slide show
 
 PowerPoint hands mouse input to an ActiveX control only while the slide show
