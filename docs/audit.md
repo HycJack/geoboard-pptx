@@ -6,8 +6,32 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-82, newest first; feature rounds are titled `Added` and
+the file (findings 20-83, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (multi-object apply round)
+
+### 83. The property page wrote only the first of the objects it was given
+
+`IPropertyPage::SetObjects` takes every object the frame has selected; a
+container with two GeoBoards selected in one slide gives the page both, and
+`Apply` is expected to write the edit into all of them. The page kept the
+whole array but `Apply` then went through `target()`, which is the first
+object only: the second control took nothing and nothing said so. `load_fields`
+had the same bias (it showed the first, which is right) but `Apply` copied
+that.
+
+- Fix: `Apply` validates the fields once and then writes every object in
+  `m_objects` that answers `IGeoBoard` (each put into each object, so each one
+  gets its own undo step and `Change`, as scripting would make them), after
+  first making sure at least one target exists. Nothing is written when a field
+  is refused, for any object.
+- Checked: `tools\selftest.cpp` (296 → 298 checks, 0 failed): with the page
+  given the control and a second instance, an edited field reaches both, and a
+  refused zoom writes nothing into either (both keep their own zoom and the
+  edited value). Against the 0.54.0 DLL both fail (`298 checks, 2 failed`): the
+  second instance kept its old value. Smoke re-run after the fix: twenty-one
+  checks `True`.
 
 ## Fixed (Invoke flags round)
 

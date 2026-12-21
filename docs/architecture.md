@@ -121,6 +121,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   control's values through `IGeoBoard` on `Activate`, marks itself dirty
   through the page site on an edit, validates every field before writing, and
   writes the changed ones one property put each on `Apply` (finding 65).
+  `Apply` writes every object `SetObjects` was given, not only the first
+  (finding 83): the page shows the first object's values and validates the
+  fields once, then puts each changed value into every target that answers
+  `IGeoBoard`.
   "Changed" means a field the user typed in: the dialog shows values rounded
   to six significant digits, so `Apply` writes only the fields whose
   `EN_CHANGE` arrived since the load (finding 68).

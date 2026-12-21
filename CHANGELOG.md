@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.55.0 — 2026-12-22
+
+- `IPropertyPage::Apply` now writes every object the frame handed to
+  `SetObjects` (finding 83), not just the first. With two GeoBoards selected,
+  the second control used to keep its old values silently.
+- `tools\selftest.cpp` 296 → 298 checks, 0 failed (both fail against the
+  0.54.0 DLL: `298 checks, 2 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.54.0 — 2026-12-22
 
 - `IDispatch::Invoke` now honours what `wFlags` says (finding 82):

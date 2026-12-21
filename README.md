@@ -148,7 +148,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.54.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.55.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -226,7 +226,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 296 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 298 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`),
@@ -270,7 +270,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   both coordinates in one call, one undo step, bad index and out-of-range
   coordinate refused, a move to the same place a no-op, the `IDispatch`
   argument order); plus an `Undo` during a drag ending the gesture (a mouse
-  move after it moves nothing); the property page (ISpecifyPropertyPages) naming a page whose CLSID creates an IPropertyPage and whose Apply writes, or refuses, the fields (finding 65), and Apply writing only the fields that were edited, so an OK with nothing changed keeps a value shown rounded (finding 68), and the two read-only labels showing the radius and E (or `none`) as the control has them (0.53.0); a key pressed during a drag ending the drag
+  move after it moves nothing); the property page (ISpecifyPropertyPages) naming a page whose CLSID creates an IPropertyPage and whose Apply writes, or refuses, the fields (finding 65), and Apply writing only the fields that were edited, so an OK with nothing changed keeps a value shown rounded (finding 68), the two read-only labels showing the radius and E (or `none`) as the control has them (0.53.0), and Apply writing into both objects when SetObjects was given two (finding 83); a key pressed during a drag ending the drag
   and costing one undo step of its own (finding 64); plus `DllCanUnloadNow`
   counting a held class factory (finding 63).
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting

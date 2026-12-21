@@ -891,6 +891,42 @@ int main(void) {
                     }
                 }
             }
+            // Finding 83: a container that has several GeoBoards selected passes
+            // them all to SetObjects and expects an Apply to change them all.
+            // The page kept the first target only: the rest were left as they
+            // were, silently.
+            {
+                IGeoBoard *board2 = NULL;
+                HRESULT h2 = CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER,
+                                              IID_IGeoBoard, (void **)&board2);
+                if (SUCCEEDED(h2) && board2) {
+                    IUnknown *two[2] = { static_cast<IGeoBoard *>(board),
+                                         static_cast<IGeoBoard *>(board2) };
+                    HRESULT hso = page->SetObjects(2, two);
+                    if (dlg) SetDlgItemTextA(dlg, IDC_PROP_BX, "4.25");
+                    HRESULT ha = page->Apply();
+                    double bx1 = 0, bx2 = 0;
+                    board->get_B_X(&bx1);
+                    board2->get_B_X(&bx2);
+                    check(SUCCEEDED(hso) && SUCCEEDED(ha) && approx(bx1, 4.25) && approx(bx2, 4.25),
+                          "Apply writes an edited field into every object the page was given (finding 83)");
+                    double z1 = 0, z2 = 0;
+                    board->get_Zoom(&z1);
+                    board2->get_Zoom(&z2);
+                    if (dlg) SetDlgItemTextA(dlg, IDC_PROP_ZOOM, "100");
+                    double bx1b = 0, bx2b = 0;
+                    HRESULT hb = page->Apply();
+                    board->get_B_X(&bx1b);
+                    board2->get_B_X(&bx2b);
+                    double z1b = 0, z2b = 0;
+                    board->get_Zoom(&z1b);
+                    board2->get_Zoom(&z2b);
+                    check(FAILED(hb) && approx(z1b, z1) && approx(z2b, z2) && approx(bx1b, 4.25) && approx(bx2b, 4.25),
+                          "a refused field writes nothing into any of the objects (finding 83)");
+                    page->SetObjects(1, objs);
+                    board2->Release();
+                }
+            }
             page->Deactivate();
             if (parent) DestroyWindow(parent);
             page->SetObjects(0, NULL);

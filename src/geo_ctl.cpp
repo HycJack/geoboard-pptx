@@ -2817,8 +2817,21 @@ class GeoPropPage : public IPropertyPage {
     }
     STDMETHODIMP IsPageDirty() { return m_dirty ? S_OK : S_FALSE; }
     STDMETHODIMP Apply() {
-        IGeoBoard *b = NULL;
-        if (FAILED(target(&b)) || !b) return E_FAIL;
+        // IPropertyPage::Apply changes every object the frame passed to
+        // SetObjects: a container with two GeoBoards selected gives the page
+        // both and expects both to take the edit. Keeping only the first target
+        // left the other controls as they were, silently (finding 83). The page
+        // shows the first object's values; every object is written.
+        ULONG usable = 0;
+        for (ULONG i = 0; i < m_nObjects; i++) {
+            IGeoBoard *b = NULL;
+            if (m_objects && m_objects[i] &&
+                SUCCEEDED(m_objects[i]->QueryInterface(IID_IGeoBoard, (void **)&b)) && b) {
+                b->Release();
+                usable++;
+            }
+        }
+        if (usable == 0) return E_FAIL;
         static const int ids[12] = { IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
                                      IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
                                      IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP };
@@ -2845,20 +2858,26 @@ class GeoPropPage : public IPropertyPage {
             // field back on OK would round a value no one changed (finding
             // 68). Each edited field is one property put, so it is its own
             // undo step and Change event, as scripting would make it.
-            if (m_edited[0]) b->put_A_X(v[0]);
-            if (m_edited[1]) b->put_A_Y(v[1]);
-            if (m_edited[2]) b->put_B_X(v[2]);
-            if (m_edited[3]) b->put_B_Y(v[3]);
-            if (m_edited[4]) b->put_C_X(v[4]);
-            if (m_edited[5]) b->put_C_Y(v[5]);
-            if (m_edited[6]) b->put_D_X(v[6]);
-            if (m_edited[7]) b->put_D_Y(v[7]);
-            if (m_edited[8]) b->put_Zoom(v[8]);
-            if (m_edited[9]) b->put_ViewCenterX(v[9]);
-            if (m_edited[10]) b->put_ViewCenterY(v[10]);
-            if (m_edited[11]) b->put_Snap(v[11]);
+            for (ULONG k = 0; k < m_nObjects; k++) {
+                IGeoBoard *b = NULL;
+                if (!m_objects || !m_objects[k] ||
+                    FAILED(m_objects[k]->QueryInterface(IID_IGeoBoard, (void **)&b)) || !b)
+                    continue;
+                if (m_edited[0]) b->put_A_X(v[0]);
+                if (m_edited[1]) b->put_A_Y(v[1]);
+                if (m_edited[2]) b->put_B_X(v[2]);
+                if (m_edited[3]) b->put_B_Y(v[3]);
+                if (m_edited[4]) b->put_C_X(v[4]);
+                if (m_edited[5]) b->put_C_Y(v[5]);
+                if (m_edited[6]) b->put_D_X(v[6]);
+                if (m_edited[7]) b->put_D_Y(v[7]);
+                if (m_edited[8]) b->put_Zoom(v[8]);
+                if (m_edited[9]) b->put_ViewCenterX(v[9]);
+                if (m_edited[10]) b->put_ViewCenterY(v[10]);
+                if (m_edited[11]) b->put_Snap(v[11]);
+                b->Release();
+            }
         }
-        b->Release();
         if (!ok) return E_FAIL;
         m_dirty = false;
         load_fields();
