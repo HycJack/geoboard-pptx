@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.0 — 2026-12-21
+
+- `IViewObject::SetAdvise` refuses an aspect other than `DVASPECT_CONTENT`
+  (`DV_E_DVASPECT`), keeps the aspect and the `advf` flags, and honours
+  `ADVF_PRIMEFIRST` (calls `OnViewChange` at once) and `ADVF_ONLYONCE` (drops
+  the sink after the first change); `GetAdvise` reports what was set (finding
+  46).
+- `tools\selftest.cpp` 100 → 111 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all seventeen checks `True`.
+
 ## 0.18.0 — 2026-12-21
 
 - Activation follows OLE's order with the site: `OnUIActivate` before

@@ -1124,21 +1124,41 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP Freeze(DWORD, LONG, void *, DWORD *) { return E_NOTIMPL; }
     STDMETHODIMP Unfreeze(DWORD) { return E_NOTIMPL; }
-    STDMETHODIMP SetAdvise(DWORD, DWORD, IAdviseSink *sink) {
+    STDMETHODIMP SetAdvise(DWORD aspect, DWORD advf, IAdviseSink *sink) {
         note("SetAdvise");
+        // IViewObject::SetAdvise: one aspect only (the picture), and the advf
+        // flags are kept so GetAdvise reports what was set. ADVF_PRIMEFIRST
+        // asks for an OnViewChange right away; ADVF_ONLYONCE ends the advice
+        // after the first one (the sink is released in notify_view_change).
+        if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
         if (m_advise) { m_advise->Release(); m_advise = NULL; }
-        if (sink) { m_advise = sink; m_advise->AddRef(); }
+        m_adviseAspect = aspect;
+        m_adviseAdvf = advf;
+        if (sink) {
+            m_advise = sink;
+            m_advise->AddRef();
+            if (advf & ADVF_PRIMEFIRST) m_advise->OnViewChange(aspect, -1);
+        }
         return S_OK;
     }
 
     // Tell the client the cached picture (its EMF) is stale.
     void notify_view_change() {
-        if (m_advise) m_advise->OnViewChange(DVASPECT_CONTENT, -1);
+        if (m_advise) {
+            m_advise->OnViewChange(m_adviseAspect, -1);
+            if (m_adviseAdvf & ADVF_ONLYONCE) {
+                m_advise->Release();
+                m_advise = NULL;
+                m_adviseAdvf = 0;
+            }
+        }
         if (m_site) m_site->SaveObject();
     }
     STDMETHODIMP GetAdvise(DWORD *aspect, DWORD *advf, IAdviseSink **sink) {
-        if (aspect) *aspect = DVASPECT_CONTENT;
-        if (advf) *advf = 0;
+        // Whatever SetAdvise was given, and nothing more: a host that sets
+        // ADVF_PRIMEFIRST and reads it back must see the flag it set.
+        if (aspect) *aspect = m_advise ? m_adviseAspect : DVASPECT_CONTENT;
+        if (advf) *advf = m_advise ? m_adviseAdvf : 0;
         if (sink) {
             *sink = m_advise;
             if (m_advise) m_advise->AddRef();
@@ -1551,6 +1571,8 @@ class GeoCtl : public IOleObject,
     bool m_panPushed = false;
     BOOL m_restoreFocus = FALSE;  // the window had the focus when it was deactivated
     IAdviseSink *m_advise = NULL;
+    DWORD m_adviseAspect = DVASPECT_CONTENT;  // what SetAdvise was given
+    DWORD m_adviseAdvf = 0;
     ITypeInfo *m_typeInfo;
     ITypeInfo *m_classInfo = NULL;
     CtlEventPoint *m_evtPoint = NULL;

@@ -6,9 +6,36 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-45, newest first).
+the file (findings 20-46, newest first).
+
+## Fixed (view-advise round)
+
+### 46. IViewObject::SetAdvise took anything and GetAdvise said something else
+
+`SetAdvise` accepted any aspect and any `advf` and threw them away;
+`GetAdvise` always answered `DVASPECT_CONTENT` and `0`. So a host that set
+`ADVF_PRIMEFIRST` was never called back, one that asked for
+`DVASPECT_THUMBNAIL` was told `S_OK` for a picture the control never draws,
+and reading the advice back gave a different pair from the one it had set.
+
+- Fix: `SetAdvise` refuses an aspect other than `DVASPECT_CONTENT` with
+  `DV_E_DVASPECT`; it keeps the aspect and the flags and `GetAdvise` reports
+  them. `ADVF_PRIMEFIRST` calls `OnViewChange` at once and `ADVF_ONLYONCE`
+  drops the sink after the first change (in `notify_view_change`, which still
+  asks the site to save).
+- Checked: `tools\selftest.cpp` — `SetAdvise refuses an aspect the control does
+  not draw`, `GetAdvise reports the aspect, the flags and the sink SetAdvise
+  was given`, `a change calls OnViewChange(DVASPECT_CONTENT) on the advised
+  sink`, `ADVF_PRIMEFIRST fires OnViewChange at once`, `GetAdvise reports the
+  ADVF_PRIMEFIRST flag that was set`, `SetAdvise(ADVF_ONLYONCE) does not fire
+  by itself`, `ADVF_ONLYONCE ends the advice after the first change`,
+  `GetAdvise answers no sink after ADVF_ONLYONCE ended the advice`,
+  `SetAdvise(NULL) clears the advice`; `111 checks, 0 failed` (was 100).
+  `scripts\smoke-test.ps1` re-run: all seventeen checks `True`.
+- Round summary: `tools\selftest.exe` → `111 checks, 0 failed`.
 
 ## Fixed (UI-active round)
+
 
 ### 45. InPlaceDeactivate still changed the view for a pan that never moved
 

@@ -76,6 +76,11 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   site, so its window never outlives the site. `DoVerb(OLEIVERB_OPEN)` answers
   `E_NOTIMPL` (the control has no separate-window activation); the other verbs
   answer `S_OK`.
+- `IViewObject2` serves `DVASPECT_CONTENT` only: `Draw` refuses another aspect
+  (`DV_E_DVASPECT`), `SetAdvise` keeps the aspect and the `advf` flags and
+  refuses another aspect, `GetAdvise` reports them, `ADVF_PRIMEFIRST` fires
+  `OnViewChange` at once and `ADVF_ONLYONCE` drops the sink after the first
+  change (`notify_view_change`).
 
 ## Automation and events
 

@@ -132,7 +132,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.18.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.19.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -210,7 +210,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 100 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 111 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`), the
@@ -220,7 +220,9 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   already stored leaving the control clean and raising no event, and
   `DoVerb(OLEIVERB_OPEN)` / `SetClientSite(NULL)`; `Load` starting from the
   default construction and `InitNew` putting a used object back in its initial
-  state.
+  state; and view advice (`SetAdvise` aspect and flags, `GetAdvise`, an aspect
+  it does not draw refused, `OnViewChange` on a change, `ADVF_PRIMEFIRST`,
+  `ADVF_ONLYONCE`).
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
   `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
 - `LoadRegTypeLib` for the LIBID resolves the control's own type library for

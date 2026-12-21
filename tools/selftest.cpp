@@ -24,7 +24,11 @@
 //   8. the OLE contract details: QueryGetData/GetData refuse lindex other
 //      than -1 and aspects other than content, the DAdvise family answers
 //      OLE_E_ADVISENOTSUPPORTED, SetExtent/GetExtent take only a content
-//      aspect and only a positive size.
+//      aspect and only a positive size;
+//   9. view advice (IViewObject::SetAdvise/GetAdvise): the aspect and the
+//      flags are kept, an aspect the control does not draw is refused,
+//      a change calls OnViewChange, ADVF_PRIMEFIRST fires at once and
+//      ADVF_ONLYONCE ends the advice after the first change;
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
 //   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
@@ -156,6 +160,29 @@ public:
     int refs;
     int changes;
     char last[64];
+};
+
+// A sink for IViewObject::SetAdvise: counts OnViewChange calls and remembers
+// the aspect each one named.
+class ViewSink : public IAdviseSink {
+public:
+    ViewSink() : refs(1), views(0), lastAspect(0) {}
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_IAdviseSink) { *out = this; AddRef(); return S_OK; }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return ++refs; }
+    STDMETHODIMP_(ULONG) Release() { ULONG n = --refs; if (n == 0) delete this; return n; }
+    STDMETHODIMP_(void) OnDataChange(FORMATETC *, STGMEDIUM *) {}
+    STDMETHODIMP_(void) OnViewChange(DWORD aspect, LONG) { ++views; lastAspect = aspect; }
+    STDMETHODIMP_(void) OnRename(LPMONIKER) {}
+    STDMETHODIMP_(void) OnSave() {}
+    STDMETHODIMP_(void) OnClose() {}
+    int refs;
+    int views;
+    DWORD lastAspect;
 };
 
 int main(void) {
@@ -508,6 +535,50 @@ int main(void) {
     if (cpc) cpc->Release();
     sink->Release();
     board->ResetView();
+
+    // IViewObject: the advice keeps the aspect and the flags it was given,
+    // refuses an aspect the control does not draw, notifies on a change, and
+    // honours ADVF_PRIMEFIRST and ADVF_ONLYONCE.
+    {
+        IViewObject *vo = NULL;
+        hr = board->QueryInterface(IID_IViewObject, (void **)&vo);
+        check(SUCCEEDED(hr) && vo != NULL, "IViewObject is available");
+        if (vo) {
+            ViewSink *vs = new ViewSink();
+            check(vo->SetAdvise(DVASPECT_THUMBNAIL, 0, (IAdviseSink *)vs) == DV_E_DVASPECT,
+                  "SetAdvise refuses an aspect the control does not draw");
+            check(SUCCEEDED(vo->SetAdvise(DVASPECT_CONTENT, 0, (IAdviseSink *)vs)),
+                  "SetAdvise(DVASPECT_CONTENT) is accepted");
+            DWORD asp = 0, adv = 1;
+            IAdviseSink *back = NULL;
+            check(SUCCEEDED(vo->GetAdvise(&asp, &adv, &back)) && asp == DVASPECT_CONTENT &&
+                  adv == 0 && back == (IAdviseSink *)vs,
+                  "GetAdvise reports the aspect, the flags and the sink SetAdvise was given");
+            if (back) back->Release();
+            board->put_B_X(1.5);
+            check(vs->views == 1 && vs->lastAspect == DVASPECT_CONTENT,
+                  "a change calls OnViewChange(DVASPECT_CONTENT) on the advised sink");
+            check(SUCCEEDED(vo->SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, (IAdviseSink *)vs)) &&
+                  vs->views == 2,
+                  "ADVF_PRIMEFIRST fires OnViewChange at once");
+            adv = 0;
+            check(SUCCEEDED(vo->GetAdvise(&asp, &adv, NULL)) && adv == ADVF_PRIMEFIRST,
+                  "GetAdvise reports the ADVF_PRIMEFIRST flag that was set");
+            check(SUCCEEDED(vo->SetAdvise(DVASPECT_CONTENT, ADVF_ONLYONCE, (IAdviseSink *)vs)) &&
+                  vs->views == 2,
+                  "SetAdvise(ADVF_ONLYONCE) does not fire by itself");
+            board->put_B_X(2.1);
+            board->put_B_X(2.2);
+            check(vs->views == 3, "ADVF_ONLYONCE ends the advice after the first change");
+            back = (IAdviseSink *)vs;
+            check(SUCCEEDED(vo->GetAdvise(NULL, NULL, &back)) && back == NULL,
+                  "GetAdvise answers no sink after ADVF_ONLYONCE ended the advice");
+            check(SUCCEEDED(vo->SetAdvise(DVASPECT_CONTENT, 0, NULL)),
+                  "SetAdvise(NULL) clears the advice");
+            vs->Release();
+            vo->Release();
+        }
+    }
 
     // Grid snapping: off by default, a step in [0.05, 5] accepted, anything
     // else refused, and the value survives a save/load round trip.
