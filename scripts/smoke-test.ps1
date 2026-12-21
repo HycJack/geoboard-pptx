@@ -91,6 +91,27 @@ public static class GeoTest {
         PostMessage(hwnd, 0x0202, IntPtr.Zero, (IntPtr)((y1 << 16) | (x1 & 0xFFFF)));
         Console.WriteLine("posted drag {0},{1} -> {2},{3} in a {4}x{5} client", x0, y0, x1, y1, (int)w, (int)h);
     }
+    // middle-button pan: press, move, and never release (the show is about to
+    // leave the slide, which is what loses the button up)
+    public static void Pan(IntPtr hwnd, int x0, int y0, int x1, int y1) {
+        IntPtr lp0 = (IntPtr)((y0 << 16) | (x0 & 0xFFFF));
+        IntPtr lp1 = (IntPtr)((y1 << 16) | (x1 & 0xFFFF));
+        PostMessage(hwnd, 0x0207, (IntPtr)0x10, lp0);
+        System.Threading.Thread.Sleep(120);
+        PostMessage(hwnd, 0x0200, (IntPtr)0x10, lp1);
+        System.Threading.Thread.Sleep(150);
+        Console.WriteLine("posted middle press {0},{1} then move to {2},{3} (not released)", x0, y0, x1, y1);
+    }
+    // a bare mouse move with no button held
+    public static void Move(IntPtr hwnd, int x, int y) {
+        PostMessage(hwnd, 0x0200, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF)));
+        System.Threading.Thread.Sleep(200);
+        Console.WriteLine("posted move (no button) to {0},{1}", x, y);
+    }
+    public static int[] Client(IntPtr hwnd) {
+        RECT rc; GetClientRect(hwnd, out rc);
+        return new int[] { rc.right - rc.left, rc.bottom - rc.top };
+    }
 }
 '@
 
@@ -101,6 +122,7 @@ try {
     $slide = $pres.Slides.Add(1, 12)
     $shape = $slide.Shapes.AddOLEObject(60, 60, 400, 300, 'GeoBoard.Control')
     if (-not $shape) { throw 'AddOLEObject failed: is GeoBoard.Control registered?' }
+    $slide2 = $pres.Slides.Add(2, 12)   # a second slide for the round-trip later
     Write-Output "inserted $($shape.Name)"
     $pptx = Join-Path $root 'board.pptx'
     if (Test-Path $pptx) { Remove-Item $pptx -Force }
@@ -156,12 +178,41 @@ try {
     $pres.SaveAs($d)
     Write-Output "saved $d (after G and a drag with the grid on)"
 
+    # A gesture cut short by leaving the slide: press the middle button, pan by
+    # one unit of world x, switch to slide 2 and back (the button up never
+    # arrives), then post bare mouse moves. The view after the return must be
+    # the one saved right after the pan: the control must drop the pan in
+    # progress when its window goes away (docs/audit.md, finding 27).
+    $cw = [GeoTest]::Client($hwnd)
+    Write-Output "client for the pan: $($cw[0])x$($cw[1])"
+    $scale = [Math]::Min($cw[0] / 11.6, $cw[1] / 8.6) * 0.92
+    $panpx = [int][Math]::Round($scale)
+    [GeoTest]::Pan($hwnd, 300, 250, 300 + $panpx, 250)
+    $e = Join-Path $root 'board-pan.pptx'
+    $pres.SaveAs($e)
+    Write-Output "saved $e (after a middle-button pan of $panpx px, button still down)"
+    $show.View.GotoSlide(2)
+    Start-Sleep -Milliseconds 700
+    $show.View.GotoSlide(1)
+    Start-Sleep -Milliseconds 1200
+    $hwnd = [IntPtr]::Zero
+    for ($i = 0; $i -lt 40 -and $hwnd -eq [IntPtr]::Zero; $i++) {
+        Start-Sleep -Milliseconds 250
+        $hwnd = [GeoTest]::FindControl()
+    }
+    if ($hwnd -eq [IntPtr]::Zero) { throw 'control window not recreated on returning to the slide' }
+    [GeoTest]::Move($hwnd, 420, 300)
+    [GeoTest]::Move($hwnd, 480, 300)
+    $f = Join-Path $root 'board-return.pptx'
+    $pres.SaveAs($f)
+    Write-Output "saved $f (after returning to the slide and two bare mouse moves)"
+
     $show.View.Exit()
     Start-Sleep -Milliseconds 800
 
     # Each saved deck's ActiveX storage is checked for the value it should hold.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    function Find-Double($path, $want) {
+    function Find-Double($path, $want, $tol = 1e-9) {
         $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
         try {
             $entry = $zip.Entries | Where-Object { $_.FullName -eq 'ppt/activeX/activeX1.bin' }
@@ -169,7 +220,7 @@ try {
             $s = $entry.Open(); $s.CopyTo($ms); $s.Close()
             $bytes = $ms.ToArray()
             for ($i = 0; $i -le $bytes.Length - 8; $i++) {
-                if ([Math]::Abs([BitConverter]::ToDouble($bytes, $i) - $want) -lt 1e-9) { return $true }
+                if ([Math]::Abs([BitConverter]::ToDouble($bytes, $i) - $want) -lt $tol) { return $true }
             }
             return $false
         } finally { $zip.Dispose() }
@@ -180,6 +231,8 @@ try {
     Write-Output "saved A_X = -1.6 after R: $(Find-Double $c -1.6)"
     Write-Output "saved A_X = 2.5 with the grid on (drag to 2.33): $(Find-Double $d 2.5)"
     Write-Output "saved A_Y = 0.5 with the grid on (drag to 0.42): $(Find-Double $d 0.5)"
+    Write-Output "saved ViewCenterX = -1 after the pan: $(Find-Double $e -1.0 0.02)"
+    Write-Output "saved ViewCenterX is still -1 after the slide round trip: $(Find-Double $f -1.0 0.02)"
 } finally {
     $app.Quit()
 }

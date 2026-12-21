@@ -928,6 +928,18 @@ class GeoCtl : public IOleObject,
             if (m_inPlaceSite) { m_inPlaceSite->Release(); m_inPlaceSite = NULL; }
             return S_OK;
         }
+        // A gesture still in progress ends with the window. A drag keeps what
+        // was dragged so far (end_drag notifies); a pan must be dropped, or the
+        // next mouse move after reactivation goes on panning the view with no
+        // button held (the middle button was released while the window was
+        // gone). Both used to stay set across deactivate: the pan probe in
+        // docs/audit.md found the view at (-2.12, 0.54) with only moves posted.
+        if (m_drag >= 0) end_drag(true);
+        if (m_pan) {
+            m_pan = 0;
+            if (GetCapture() == m_hwnd) ReleaseCapture();
+            changed_view();
+        }
         // Leave UI-active state while the frame pointer is still valid.
         UIDeactivate();
         if (m_frame) { m_frame->Release(); m_frame = NULL; }

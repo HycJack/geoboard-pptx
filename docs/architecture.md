@@ -163,6 +163,13 @@ is the path a container's message loop takes before its own window sees a
 key, and it is the one that works when the container keeps the focus (verified
 with `GetGUIThreadInfo` and with the smoke test's `G` key after `R`).
 
+A gesture still in progress when the window is destroyed: `InPlaceDeactivate`
+ends a drag through `end_drag(true)` (keeping what was dragged) and drops a
+pan (`m_pan = 0`, capture released, `changed_view()`), before destroying the
+window. Otherwise a middle-button pan cut short by a slide change went on
+panning the view on mouse moves with no button held after the control was
+reactivated (finding 27 in [`audit.md`](audit.md)).
+
 ## Files
 
 - `src/geo_ctl.cpp` — everything: model, drawing, the COM object, the

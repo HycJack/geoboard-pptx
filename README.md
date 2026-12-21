@@ -59,7 +59,10 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   `Esc` drops the selection. The control's keys reach it through the
   container's `TranslateAccelerator`, so they work whether or not the control
   holds the keyboard focus; a key the control does not use is left to the
-  container, so the show's own keys (next slide, Esc to end) still work.
+  container, so the show's own keys (next slide, Esc to end) still work. A
+  middle-button pan and a drag end when the control's window goes away (slide
+  change, leaving the show), so a gesture cut short does not keep moving
+  things afterwards.
 - The four points are stored in the presentation (`IPersistStorage`), so a
   saved deck reopens with the dragged construction.
 - Outside a slide show, PowerPoint shows the control as a still picture (an EMF
@@ -117,7 +120,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.10.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.11.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -157,6 +160,11 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   drags A to (2.33, 0.42): the saved `GeoBoard` stream holds (2.5, 0.5) — the
   nearest grid point — which is also what the smoke-test's own scan for
   `2.5` and `0.5` in the saved file reports.
+- Leaving the slide in the middle of a middle-button pan: the smoke test pans
+  one world unit (57 px), never releases the button, switches to slide 2 and
+  back, posts two bare mouse moves, and finds `ViewCenterX = -1` in the decks
+  saved before and after the round trip — the pan that happened, and nothing
+  from the moves with no button held.
 - The grid's `G` key is consumed through the container's `TranslateAccelerator`
   path even after `R` has handed the keyboard focus back to the slide window;
   posted `WM_KEYDOWN` messages alone did not reach the control then (the

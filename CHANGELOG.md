@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0 — 2026-12-21
+
+- `InPlaceDeactivate` now ends a drag still in progress through `end_drag(true)`
+  and drops a middle-button pan (`m_pan = 0`, release capture, `changed_view`)
+  before it destroys the window. A pan cut short by a slide change or leaving
+  the show used to leave `m_pan` set, so mouse moves with no button held went
+  on panning the view after the control was reactivated. Finding 27 in
+  [`docs/audit.md`](docs/audit.md).
+- `scripts\smoke-test.ps1` now adds a second slide, pans with the middle
+  button without releasing it, switches to slide 2 and back, posts two bare
+  mouse moves, and checks `ViewCenterX = -1` in both decks saved around the
+  round trip (both report `True`).
+
 ## 0.10.0 — 2026-12-21
 
 - Grid snapping: `Snap` (DISPID 15, get/put, double) is the grid step in world
