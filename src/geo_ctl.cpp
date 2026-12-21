@@ -465,6 +465,11 @@ class GeoCtl : public IOleObject,
     // IOleObject
     STDMETHODIMP SetClientSite(IOleClientSite *site) {
         note("SetClientSite");
+        // The container detaches us with SetClientSite(NULL); an object that is
+        // in-place active then has to leave the in-place state first, or the
+        // control's window outlives the site and the next call reaches a
+        // freed site (OLE's contract for SetClientSite).
+        if (!site && m_hwnd) InPlaceDeactivate();
         if (m_site) m_site->Release();
         m_site = site;
         if (m_site) m_site->AddRef();
@@ -501,6 +506,11 @@ class GeoCtl : public IOleObject,
         case OLEIVERB_HIDE:
             InPlaceDeactivate();
             return S_OK;
+        case OLEIVERB_OPEN:
+            // The control has no open (separate window) activation; saying so
+            // is better than S_OK, which leaves a host believing the verb
+            // worked (the Windows SDK has no OLE_E_NOT_SUPPORTED to return).
+            return E_NOTIMPL;
         }
         return S_OK;
     }
@@ -619,13 +629,16 @@ class GeoCtl : public IOleObject,
         if (!_finite(v)) return false;
         if (id == DISPID_ZOOM) {
             if (v < kZoomMin || v > kZoomMax) return false;
-            if (v != m_view.zoom) push_undo();
+            if (v == m_view.zoom) return true;   // nothing changed: no undo, no event
+            push_undo();
             m_view.zoom = v;
         } else if (id == DISPID_VIEW_CX) {
-            if (v != m_view.cx) push_undo();
+            if (v == m_view.cx) return true;
+            push_undo();
             m_view.cx = v;
         } else if (id == DISPID_VIEW_CY) {
-            if (v != m_view.cy) push_undo();
+            if (v == m_view.cy) return true;
+            push_undo();
             m_view.cy = v;
         } else {
             return false;
@@ -696,9 +709,13 @@ class GeoCtl : public IOleObject,
         m_view.cy = anchor.y - halfh + (y - offy) / s;
         changed_view();
     }
+    // A change that leaves the state as it was is no change: no undo step, no
+    // dirty flag on the slide and no Change event. A host that writes the value
+    // it has just read must not make PowerPoint ask to save the deck.
     void reset_view() {
-        if (m_view.cx != kViewDefaultCx || m_view.cy != kViewDefaultCy || m_view.zoom != kViewDefaultZoom)
-            push_undo();
+        if (m_view.cx == kViewDefaultCx && m_view.cy == kViewDefaultCy && m_view.zoom == kViewDefaultZoom)
+            return;
+        push_undo();
         m_view.cx = kViewDefaultCx;
         m_view.cy = kViewDefaultCy;
         m_view.zoom = kViewDefaultZoom;
@@ -710,11 +727,16 @@ class GeoCtl : public IOleObject,
     bool nudge_sel(double dx, double dy) {
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
         if (m_sel < 0 || m_sel > 3) return false;
+        Pt next;
+        next.x = snap_coord(p[m_sel]->x + dx, m_snap);
+        next.y = snap_coord(p[m_sel]->y + dy, m_snap);
+        // With a grid on, a point already on a grid line can move by a grid
+        // step to itself (a point off the line is snapped first). The key was
+        // used (it must not turn the slide), but nothing changed: no undo step
+        // and no event.
+        if (same_point(*p[m_sel], next)) return true;
         push_undo();
-        p[m_sel]->x += dx;
-        p[m_sel]->y += dy;
-        p[m_sel]->x = snap_coord(p[m_sel]->x, m_snap);
-        p[m_sel]->y = snap_coord(p[m_sel]->y, m_snap);
+        *p[m_sel] = next;
         m_dirty = TRUE;
         Invalidate();
         notify_view_change();
@@ -725,15 +747,18 @@ class GeoCtl : public IOleObject,
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
         if (id < DISPID_A_X || id > DISPID_D_Y) return;
         Pt *q = p[(id - DISPID_A_X) / 2];
-        if (((id - DISPID_A_X) % 2 == 0 ? q->x : q->y) != v) push_undo();
-        if ((id - DISPID_A_X) % 2 == 0) q->x = v; else q->y = v;
+        double *field = ((id - DISPID_A_X) % 2 == 0) ? &q->x : &q->y;
+        if (*field == v) return;
+        push_undo();
+        *field = v;
         m_dirty = TRUE;
         Invalidate();
         notify_view_change();
         fire_change("point");
     }
     void reset_board() {
-        if (!same_board(m_board, Board())) push_undo();
+        if (same_board(m_board, Board())) return;
+        push_undo();
         m_board = Board();
         m_dirty = TRUE;
         Invalidate();

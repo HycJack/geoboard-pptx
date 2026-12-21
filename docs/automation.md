@@ -45,6 +45,9 @@ off.
 Writing a coordinate moves that point and updates everything derived from it.
 A write or `Reset` that changes something raises the event below and marks the
 control dirty (the slide is told to save the new state just like after a drag).
+A write of the value already stored, a `Reset` on the default construction and
+a `ResetView` on the default view do nothing at all: no event, no undo step,
+and the control stays clean.
 
 A write is refused (`E_INVALIDARG` through the interface, `DISP_E_BADPARAMCOUNT`
 through `IDispatch`) when the value is not finite; `NaN` never reaches the

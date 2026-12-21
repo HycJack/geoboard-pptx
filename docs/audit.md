@@ -6,7 +6,57 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-34, newest first).
+the file (findings 20-37, newest first).
+
+## Fixed (no-op round)
+
+### 37. DoVerb said S_OK for a verb it did not do
+
+`DoVerb` handled the activation verbs and returned `S_OK` for everything
+else, including `OLEIVERB_OPEN`: a host that asked for a separate-window
+activation was told it had worked, with no window in sight.
+
+- Fix: `OLEIVERB_OPEN` answers `E_NOTIMPL` (the Windows SDK has no
+  `OLE_E_NOT_SUPPORTED` to return; `OLEIVERB_DISCARDUNDOSTATE` and anything
+  else still answers `S_OK`, which is the right answer for them).
+- Checked: `tools\selftest.cpp` — `DoVerb(OLEIVERB_OPEN) answers E_NOTIMPL`.
+
+### 36. SetClientSite(NULL) left the control in place
+
+`SetClientSite` only swapped the pointer. OLE calls it with `NULL` when the
+container detaches the object; an object that is in-place active must leave
+the in-place state at that point. Ours kept its window and its
+`IOleInPlaceSite` (whose parent, the site itself, was just released), so the
+next mouse message, `SetObjectRects`, `InPlaceDeactivate` or `SaveObject`
+reached a site the container had already let go.
+
+- Fix: `SetClientSite(NULL)` deactivates in place first when the window
+  exists.
+- Checked: `tools\selftest.cpp` — `SetClientSite(NULL) succeeds and
+  GetClientSite refuses a null out parameter`; the PowerPoint smoke test
+  still passes end to end (its activation path is unchanged).
+
+### 35. A write of the value already stored dirtied the slide and raised an event
+
+`set_coord_value`, `set_view_value`, `reset_board` and `reset_view` marked the
+control dirty, told the client (`OnViewChange` + `SaveObject`) and raised
+`Change` whether or not anything changed. The self test showed `IsDirty` was
+`S_OK` after a put of the value that was already there; `Reset` on an untouched
+construction did the same. The undo stack already skipped a no-op (finding
+30's sibling), so the history and the dirty flag disagreed. So did
+`nudge_sel` when the snapped target was the point itself.
+
+- Fix: each of the five returns early when the state it would store equals the
+  state it has (no undo step, no dirty flag, no `OnViewChange`/`SaveObject`,
+  no `Change` event). `nudge_sel` still reports the key as used in that case,
+  so an arrow press with a selection does not turn the slide.
+- Checked: `tools\selftest.cpp` — `writes of the values already stored raise no
+  Change event` (sink count stays 3 after `put_B_X(1.2)`, `put_Zoom(1.5)`,
+  `put_ViewCenterX(0.0)` and `Reset()` on the default construction), `a write
+  of the values already stored leaves the control clean` (`IsDirty` is
+  `S_FALSE` after `Save(NULL)`), and `97 checks, 0 failed`.
+  `scripts\smoke-test.ps1` re-run: all fourteen saved-storage checks `True`.
+- Round summary: `tools\selftest.exe` → `97 checks, 0 failed` (was 93).
 
 ## Fixed (protocol round)
 

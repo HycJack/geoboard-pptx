@@ -66,6 +66,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 - `SetExtent`/`GetExtent` exchange **HIMETRIC** (0.01 mm) for
   `DVASPECT_CONTENT` only (other aspects answer `DV_E_DVASPECT`, a non-positive
   size `E_INVALIDARG`). The extent drives the EMF size (`pixel_size`).
+- `SetClientSite(NULL)` deactivates an in-place control before dropping the
+  site, so its window never outlives the site. `DoVerb(OLEIVERB_OPEN)` answers
+  `E_NOTIMPL` (the control has no separate-window activation); the other verbs
+  answer `S_OK`.
 
 ## Automation and events
 
@@ -195,7 +199,9 @@ empty stack it returns false, which lets the key fall through to the host
 (`Ctrl+Z` in `key_command`) and makes `Undo()` answer `S_FALSE`. Every change
 point calls `push_undo()` only when the value really changes (`set_coord_value`,
 `set_view_value`, `set_snap_value`, `zoom_about`, `reset_view`, `reset_board`,
-`nudge_sel`). A drag or a pan is one gesture and one undo step: the first
+`nudge_sel`), and the same "only when it changes" rule covers the rest of the
+notification: a no-op write raises no `Change`, marks nothing dirty and does
+not call `OnViewChange`/`SaveObject` (finding 35). A drag or a pan is one gesture and one undo step: the first
 `WM_MOUSEMOVE` that really moves the point or the view pushes
 (`m_dragPushed` / `m_panPushed`, cleared in `WM_LBUTTONDOWN` / `WM_MBUTTONDOWN`),
 and the rest of the gesture does not. With a grid on the snapped point is

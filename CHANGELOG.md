@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0 — 2026-12-21
+
+- A write of the value already stored — a coordinate, the view, the grid, a
+  Reset on the default construction, a ResetView on the default view — no
+  longer marks the control dirty, tells the slide to save or raises Change;
+  
+udge_sel likewise does nothing (but still uses the key) when the snapped
+  target is the point itself (finding 35).
+- SetClientSite(NULL) leaves the in-place state first, so the control's
+  window does not outlive the site (finding 36).
+- DoVerb(OLEIVERB_OPEN) answers E_NOTIMPL instead of S_OK (finding 37).
+- 	ools\selftest.cpp 93 → 97 checks, 0 failed; scripts\smoke-test.ps1
+  re-run: every saved-storage check still True.
+
 ## 0.13.0 — 2026-12-21
 
 - `IDataObject::DAdvise`/`DUnadvise`/`EnumDAdvise` answer

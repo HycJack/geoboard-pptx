@@ -492,6 +492,13 @@ int main(void) {
         board->put_Zoom(1.5);
         check(sink->changes == 3 && lstrcmpA(sink->last, "view") == 0,
               "putting Zoom raises Change(\"view\")");
+        // A write that stores the value already there is no change: no event,
+        // no undo step, and the control stays clean.
+        board->put_B_X(1.2);   // B_X is 1.2 after the Reset above
+        board->put_Zoom(1.5);
+        board->put_ViewCenterX(0.0);
+        board->Reset();        // the construction is already the default one
+        check(sink->changes == 3, "writes of the values already stored raise no Change event");
         check(SUCCEEDED(cp->Unadvise(cookie)) && FAILED(cp->Unadvise(cookie)),
               "Unadvise succeeds once and fails the second time");
         board->put_B_X(1.9);
@@ -561,6 +568,12 @@ int main(void) {
         check(ps->IsDirty() == S_OK, "IsDirty is S_OK after a change");
         check(SUCCEEDED(ps->Save(NULL, TRUE)) && ps->IsDirty() == S_FALSE,
               "Save(NULL) succeeds and clears the dirty flag");
+        double same = 0;
+        board->get_B_X(&same);
+        board->put_B_X(same);
+        board->put_Zoom(1.0);
+        check(ps->IsDirty() == S_FALSE,
+              "a write of the values already stored leaves the control clean");
 
         // Save and Load through a real storage: points and view come back.
         IStorage *stg = NULL;
@@ -772,6 +785,18 @@ int main(void) {
               back.cx == before.cx && back.cy == before.cy,
               "SetExtent refuses a zero size and keeps the old one");
         ole->Release();
+    }
+
+    // DoVerb: a verb the control cannot do answers OLE_E_NOTSUPPORTED, and
+    // SetClientSite(NULL) is accepted with no site attached.
+    IOleObject *olv = NULL;
+    hr = board->QueryInterface(IID_IOleObject, (void **)&olv);
+    if (SUCCEEDED(hr) && olv) {
+        check(olv->DoVerb(OLEIVERB_OPEN, NULL, NULL, 0, NULL, NULL) == E_NOTIMPL,
+              "DoVerb(OLEIVERB_OPEN) answers E_NOTIMPL");
+        check(SUCCEEDED(olv->SetClientSite(NULL)) && olv->GetClientSite(NULL) == E_POINTER,
+              "SetClientSite(NULL) succeeds and GetClientSite refuses a null out parameter");
+        olv->Release();
     }
 
     board->Release();
