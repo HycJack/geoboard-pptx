@@ -863,6 +863,63 @@ int main(void) {
             check(board->get_HasIntersection(NULL) == E_POINTER,
                   "HasIntersection refuses a null out pointer");
         }
+        // Finding 74: a call with the wrong number of arguments is refused
+        // with DISP_E_BADPARAMCOUNT, not carried out with the extras ignored.
+        // VBScript's `b.Undo 5` used to undo.
+        board->Reset();
+        board->ResetView();
+        board->put_Snap(0.0);
+        while (board->Undo() == S_OK) {}
+        {
+            board->put_A_X(1.25);
+            VARIANT one;
+            VariantInit(&one);
+            one.vt = VT_R8;
+            one.dblVal = 2.0;
+            DISPPARAMS onearg = { &one, NULL, 1, 0 };
+            HRESULT h1 = disp->Invoke(102, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD,
+                                      &onearg, NULL, NULL, NULL);
+            double ax = 0;
+            board->get_A_X(&ax);
+            check(h1 == DISP_E_BADPARAMCOUNT && approx(ax, 1.25),
+                  "Invoke Undo with an argument is refused and does not undo");
+            VARIANT_BOOL can = VARIANT_FALSE;
+            board->get_CanUndo(&can);
+            check(can == VARIANT_TRUE,
+                  "the refused Undo left the undo history alone");
+            board->put_B_X(1.2);
+            VARIANT two[2];
+            VariantInit(&two[0]);
+            VariantInit(&two[1]);
+            two[0].vt = VT_R8; two[0].dblVal = 0.5;
+            two[1].vt = VT_R8; two[1].dblVal = 0.75;
+            DISPPARAMS twoput = { two, NULL, 2, 0 };
+            HRESULT hp = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT,
+                                      &twoput, NULL, NULL, NULL);
+            double bx = 0;
+            board->get_B_X(&bx);
+            check(hp == DISP_E_BADPARAMCOUNT && approx(bx, 1.2),
+                  "Invoke a property put with two values is refused and writes nothing");
+            VARIANT gres;
+            VariantInit(&gres);
+            HRESULT hg = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET,
+                                      &onearg, &gres, NULL, NULL);
+            check(hg == DISP_E_BADPARAMCOUNT && gres.vt == VT_EMPTY,
+                  "Invoke a property get with an argument is refused");
+            VARIANT four[4];
+            for (int i = 0; i < 4; i++) {
+                VariantInit(&four[i]);
+                four[i].vt = VT_R8;
+                four[i].dblVal = 0.0;
+            }
+            four[3].vt = VT_I4; four[3].lVal = 0;
+            DISPPARAMS fourargs = { four, NULL, 4, 0 };
+            HRESULT h4 = disp->Invoke(104, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD,
+                                      &fourargs, NULL, NULL, NULL);
+            board->get_A_X(&ax);
+            check(h4 == DISP_E_BADPARAMCOUNT && approx(ax, 1.25),
+                  "Invoke SetPoint with four arguments is refused and moves nothing");
+        }
         board->Reset();
         board->ResetView();
         board->Reset();

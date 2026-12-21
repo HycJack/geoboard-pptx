@@ -123,7 +123,7 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 
 `IGeoBoard` is a **dual** interface (`[dual, oleautomation]` in the IDL): its
 vtable carries the `IDispatch` methods first and then `get_A_X`/`put_A_X` …
-`get_Radius`/`Reset`, in declaration order. The C++ declaration of the
+`get_Radius`/`Reset`, in declaration order. `Invoke` checks the argument count of every call before doing any work (finding 74). The C++ declaration of the
 interface has to follow the IDL order exactly, because a caller using the
 vtable from the type library indexes straight into it; the class
 (`GeoCtl`) implements the get/put pairs as ordinary virtual methods and the

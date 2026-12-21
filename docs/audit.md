@@ -6,7 +6,33 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-73, newest first).
+the file (findings 20-74, newest first).
+
+## Fixed (IDispatch arguments round)
+
+### 74. `IDispatch::Invoke` ignored extra arguments
+
+The methods that take no argument (`Reset`, `ResetView`, `Undo`, `Redo`,
+`FitView`) acted whatever `DISPPARAMS::cArgs` said, so a script that called
+one with an argument was carried out and told `S_OK`; `SetPoint` accepted
+four arguments (it read three), a property put accepted two values (it used
+one) and a property get accepted an argument at all. Observed from a real
+script host: VBScript's `b.Undo 5` silently undid the last change; after the
+fix the same line is a script error (450, wrong number of arguments) and the
+board stays where it was.
+
+- Fix: each `Invoke` path checks the count before doing any work. The
+  no-argument methods refuse a non-zero `cArgs`, a property put requires
+  exactly one value, a property get requires none, and `SetPoint` requires
+  exactly three (`cArgs < 3` accepted 4 or more).
+- Checked: `tools\selftest.cpp` (255 → 260 checks, 0 failed) — `Undo` with an
+  argument answers `DISP_E_BADPARAMCOUNT` and leaves the undo history and the
+  value alone; a put with two values answers `DISP_E_BADPARAMCOUNT` and writes
+  nothing; a get with an argument answers `DISP_E_BADPARAMCOUNT`; `SetPoint`
+  with four arguments answers `DISP_E_BADPARAMCOUNT` and moves nothing.
+  Against the 0.44.0 DLL all five fail (`260 checks, 5 failed`). The VBScript
+  probe was re-run (error 450, A stays (1,1)). Smoke re-run: twenty-one
+  checks `True`.
 
 ## Fixed (property page round)
 

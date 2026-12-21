@@ -1256,6 +1256,12 @@ class GeoCtl : public IOleObject,
             note(buf);
         }
         if (flags & DISPATCH_METHOD) {
+            // A method called with arguments it does not take is a wrong call
+            // and is refused (finding 74): answering S_OK after doing the work
+            // hid the mistake (VBScript's `b.Undo 5` used to undo).
+            const bool noargs = id == DISPID_RESET || id == DISPID_RESET_VIEW ||
+                                id == DISPID_UNDO || id == DISPID_REDO || id == DISPID_FIT_VIEW;
+            if (noargs && dp && dp->cArgs != 0) return DISP_E_BADPARAMCOUNT;
             if (id == DISPID_RESET) {
                 reset_board();
                 if (result) VariantInit(result);
@@ -1283,7 +1289,7 @@ class GeoCtl : public IOleObject,
             if (id == DISPID_SET_POINT) {
                 // SetPoint(index, x, y): IDispatch hands the arguments in
                 // reverse order, so rgvarg[2] is the index, [1] x and [0] y.
-                if (!dp || dp->cArgs < 3 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
+                if (!dp || dp->cArgs != 3 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
                 VARIANT vi, vx, vy;
                 VariantInit(&vi);
                 VariantInit(&vx);
@@ -1306,7 +1312,7 @@ class GeoCtl : public IOleObject,
             bool point = id >= DISPID_A_X && id <= DISPID_D_Y;
             bool view = id >= DISPID_VIEW_CX && id <= DISPID_ZOOM;
             if (!point && !view && id != DISPID_SNAP) return DISP_E_MEMBERNOTFOUND;
-            if (!dp || dp->cArgs < 1 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
+            if (!dp || dp->cArgs != 1 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
             VARIANT val;
             VariantInit(&val);
             HRESULT hr = VariantChangeType(&val, &dp->rgvarg[0], 0, VT_R8);
@@ -1326,6 +1332,8 @@ class GeoCtl : public IOleObject,
             }
             return S_OK;
         }
+        // The property gets take no argument either (finding 74).
+        if (dp && dp->cArgs != 0) return DISP_E_BADPARAMCOUNT;
         if (id == DISPID_CAN_UNDO) {
             if (result) {
                 VariantInit(result);

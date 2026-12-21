@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.45.0 — 2026-12-22
+
+- `IDispatch::Invoke` now checks the argument count before doing any work
+  (finding 74): the no-argument methods (`Reset`, `ResetView`, `Undo`, `Redo`,
+  `FitView`) refuse a non-zero argument count, a property put requires exactly
+  one value, a property get none, and `SetPoint` exactly three. Before,
+  VBScript's `b.Undo 5` silently undid the last change.
+- `tools\selftest.cpp` 255 → 260 checks, 0 failed (all five fail against the
+  0.44.0 DLL: `260 checks, 5 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.44.0 — 2026-12-22
 
 - `IPropertyPage::SetObjects` now queries every object for `IGeoBoard` and
