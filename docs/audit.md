@@ -6,8 +6,29 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-84, newest first; feature rounds are titled `Added` and
+the file (findings 20-85, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (canonical format round)
+
+### 85. `GetCanonicalFormatEtc` said the format differed when the copy was the same, and never checked `lindex`
+
+The documented simple implementation of `GetCanonicalFormatEtc` for an object
+with no device-specific renderings is: copy the input, store `NULL` in `ptd`,
+return `DATA_S_SAMEFORMATETC`. The control answered `S_OK` — "the returned
+format differs from the one passed" — exactly when the input's `ptd` was already
+`NULL`, while returning `DATA_S_SAMEFORMATETC` only when a device was given: the
+two cases were swapped. It also copied any `lindex` through, where the
+documented answer for a value other than -1 is `DV_E_LINDEX`.
+
+- Fix: `GetCanonicalFormatEtc` refuses `lindex != -1` with `DV_E_LINDEX`
+  (output zeroed, nothing else written), and otherwise copies the input, clears
+  `ptd` and answers `DATA_S_SAMEFORMATETC` for both `ptd` cases.
+- Checked: `tools\selftest.cpp` (300 → 302 checks, 0 failed): an input with no
+  device is answered `DATA_S_SAMEFORMATETC` with the format copied and `ptd`
+  cleared, and an input with `lindex` 0 gets `DV_E_LINDEX`. Against the 0.56.0
+  DLL both fail (`302 checks, 2 failed`: `S_OK` for the first, `S_OK` with a
+  copy for the second). Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (riid round)
 

@@ -2029,9 +2029,16 @@ class GeoCtl : public IOleObject,
         if (!out) return E_POINTER;
         ZeroMemory(out, sizeof *out);
         if (!fmt) return E_POINTER;
+        // The documented simple implementation for an object with no
+        // device-specific renderings is: copy the input, store NULL in ptd and
+        // return DATA_S_SAMEFORMATETC (finding 85). Answering S_OK when ptd was
+        // already NULL told the caller the canonical format was different from
+        // what it asked for, when the copy is the same format. Only lindex -1
+        // is valid, and the documented answer for another one is DV_E_LINDEX.
+        if (fmt->lindex != -1) return DV_E_LINDEX;
         *out = *fmt;
         out->ptd = NULL;
-        return fmt->ptd ? DATA_S_SAMEFORMATETC : S_OK;
+        return DATA_S_SAMEFORMATETC;
     }
     STDMETHODIMP SetData(FORMATETC *, STGMEDIUM *, BOOL) { return E_NOTIMPL; }
     STDMETHODIMP EnumFormatEtc(DWORD direction, IEnumFORMATETC **out) {

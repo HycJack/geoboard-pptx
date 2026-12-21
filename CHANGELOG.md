@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.57.0 — 2026-12-22
+
+- `GetCanonicalFormatEtc` now answers `DATA_S_SAMEFORMATETC` in both `ptd`
+  cases (the copy it returns is always the same format) and refuses an
+  `lindex` other than -1 with `DV_E_LINDEX` (finding 85). It used to answer
+  `S_OK` when no device was given and copy a bad index through.
+- `tools\selftest.cpp` 300 → 302 checks, 0 failed (both fail against the
+  0.56.0 DLL: `302 checks, 2 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.56.0 — 2026-12-22
 
 - `GetIDsOfNames` and `Invoke` now refuse a `riid` other than `IID_NULL` with

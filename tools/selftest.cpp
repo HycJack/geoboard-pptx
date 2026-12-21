@@ -2398,6 +2398,20 @@ int main(void) {
               "GetCanonicalFormatEtc returns the same format with ptd cleared");
         check(d2->GetCanonicalFormatEtc(&withptd, &canon) == DATA_S_SAMEFORMATETC && canon.ptd == NULL,
               "GetCanonicalFormatEtc reports DATA_S_SAMEFORMATETC when a device was given");
+        // Finding 85: the documented simple implementation of
+        // GetCanonicalFormatEtc is "copy the input, store NULL in ptd, return
+        // DATA_S_SAMEFORMATETC" - the answer is that the canonical format is
+        // the same, whether or not the caller passed a device. The control
+        // answered S_OK (i.e. "the output differs from the input") exactly
+        // when ptd was already NULL, and never checked lindex (only -1 is
+        // valid, for which the documented answer is DV_E_LINDEX).
+        check(d2->GetCanonicalFormatEtc(&emf, &canon) == DATA_S_SAMEFORMATETC && canon.ptd == NULL &&
+              canon.cfFormat == CF_ENHMETAFILE,
+              "GetCanonicalFormatEtc reports DATA_S_SAMEFORMATETC when no device was given (finding 85)");
+        FORMATETC indexedCanon = emf;
+        indexedCanon.lindex = 0;
+        check(d2->GetCanonicalFormatEtc(&indexedCanon, &canon) == DV_E_LINDEX,
+              "GetCanonicalFormatEtc refuses an lindex other than -1 with DV_E_LINDEX (finding 85)");
         // The OLE contract details: only lindex -1 is the picture, another
         // index is refused by QueryGetData and GetData alike; a data-advise
         // request gets OLE_E_ADVISENOTSUPPORTED, not a generic E_NOTIMPL;

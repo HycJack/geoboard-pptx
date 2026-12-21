@@ -60,7 +60,8 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   handle itself (finding 69).
 - `IDataObject::EnumFormatEtc(DATADIR_GET)` lists those two formats (EMF
   first), `GetCanonicalFormatEtc` returns the requested format with `ptd`
-  cleared (`S_OK`, or `DATA_S_SAMEFORMATETC` when a device was given), and
+  cleared and answers `DATA_S_SAMEFORMATETC` in both `ptd` cases, refusing an
+  `lindex` other than -1 with `DV_E_LINDEX` (finding 85), and
   `QueryGetData` accepts exactly what `GetData` serves: `DVASPECT_CONTENT`,
   `lindex = -1` and the format's TYMED. `SetData`, `GetDataHere` and
   `EnumFormatEtc(DATADIR_SET)` remain `E_NOTIMPL`; the `DAdvise` family
