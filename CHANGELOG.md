@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+
+- Keyboard: a click selects a point and rings it (window only, not in the
+  EMF); the arrow keys move the selected point by 0.1 world units (0.5 with
+  Shift), Tab and Shift-Tab walk the four points. The move raises
+  `Change("point")` and is saved like a drag.
+- `scripts\smoke-test.ps1` now also posts a click and three Right presses
+  and checks that the saved deck holds `A_X = -1.3`.
+
 ## 0.3.0 — 2026-12-21
 
 - View: `ViewCenterX`, `ViewCenterY`, `Zoom` (read/write) and `ResetView`

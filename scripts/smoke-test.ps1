@@ -45,7 +45,37 @@ public static class GeoTest {
         }, IntPtr.Zero);
         return found;
     }
-    // world -> client pixel, the same mapping the control uses
+    // client pixel of a world point, the same mapping the control uses
+    static int[] Pixel(IntPtr hwnd, double wx, double wy) {
+        RECT rc; GetClientRect(hwnd, out rc);
+        double w = rc.right - rc.left, h = rc.bottom - rc.top;
+        double s = Math.Min(w / 11.6, h / 8.6) * 0.92;
+        int x = (int)Math.Round((wx + 5.8) * s + (w - 11.6 * s) / 2);
+        int y = (int)Math.Round((3.6 - wy) * s + (h - 8.6 * s) / 2);
+        return new int[] { x, y };
+    }
+    // A click without movement: selects the point under the cursor.
+    public static void Click(IntPtr hwnd, double wx, double wy) {
+        int[] p = Pixel(hwnd, wx, wy);
+        IntPtr lp = (IntPtr)((p[1] << 16) | (p[0] & 0xFFFF));
+        PostMessage(hwnd, 0x0201, (IntPtr)1, lp);
+        System.Threading.Thread.Sleep(120);
+        PostMessage(hwnd, 0x0202, IntPtr.Zero, lp);
+        System.Threading.Thread.Sleep(150);
+        Console.WriteLine("posted click at {0},{1} (world {2},{3})", p[0], p[1], wx, wy);
+    }
+    // Key presses to the control window; the arrow keys move the selection.
+    public static void Press(IntPtr hwnd, WKeys key, int times) {
+        for (int i = 0; i < times; i++) {
+            PostMessage(hwnd, 0x0100, (IntPtr)(int)key, IntPtr.Zero);
+            System.Threading.Thread.Sleep(80);
+            PostMessage(hwnd, 0x0101, (IntPtr)(int)key, IntPtr.Zero);
+            System.Threading.Thread.Sleep(80);
+        }
+        Console.WriteLine("posted {0} x{1}", key, times);
+    }
+    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28 }
+    // world -> client pixel at the default view
     public static void Drag(IntPtr hwnd, double fromX, double fromY, double toX, double toY) {
         RECT rc; GetClientRect(hwnd, out rc);
         double w = rc.right - rc.left, h = rc.bottom - rc.top;
@@ -90,12 +120,34 @@ try {
     Start-Sleep -Milliseconds 300
     [GeoTest]::Drag($hwnd, 1.2, 1.4, 3.0, 0.0)
     Start-Sleep -Milliseconds 400
+    # Click A (still at its default place), then nudge it right three times.
+    [GeoTest]::Click($hwnd, -1.6, -0.9)
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::Right, 3)
+    Start-Sleep -Milliseconds 400
 
     $pres.Save()
     Write-Output "saved while the show is running"
 
     $show.View.Exit()
     Start-Sleep -Milliseconds 800
+
+    # The saved deck's ActiveX storage holds the moved points and the view.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($pptx)
+    try {
+        $entry = $zip.Entries | Where-Object { $_.FullName -eq 'ppt/activeX/activeX1.bin' }
+        $ms = New-Object System.IO.MemoryStream
+        $s = $entry.Open(); $s.CopyTo($ms); $s.Close()
+        $bytes = $ms.ToArray()
+        # The points are doubles; an arrow-key nudge accumulates a little
+        # rounding, so look for a value close to -1.3 rather than equal bytes.
+        $found = $false
+        for ($i = 0; $i -le $bytes.Length - 8; $i++) {
+            $v = [BitConverter]::ToDouble($bytes, $i)
+            if ([Math]::Abs($v - (-1.3)) -lt 1e-9) { $found = $true; break }
+        }
+        Write-Output "saved A_X = -1.3 after three Right presses: $found"
+    } finally { $zip.Dispose() }
 
     $png = Join-Path $root 'board.png'
     try { $slide.Export($png, 'PNG', 1280, 720) } catch { Write-Output "slide export skipped: $($_.Exception.Message)" }

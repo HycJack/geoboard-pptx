@@ -210,6 +210,27 @@ failure there makes the container report the save as failed while closing.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
 
+## Fixed (keyboard round)
+
+### 21. A point could only be moved with the mouse
+
+A presentation is often driven from a lectern: an arrow key is a safer way to
+move a point by a known amount than a mouse drag, and a click left no mark of
+what would move.
+
+- Fix: a click stores the point in `m_sel` and `draw_board` rings it (window
+  only; the EMF passes `-1`). `WM_KEYDOWN` moves the selection by 0.1 world
+  units, 0.5 with Shift, and Tab/Shift-Tab walks the four points.
+  `WM_GETDLGCODE` returns `DLGC_WANTARROWS | DLGC_WANTTAB`. The move goes
+  through `nudge_sel`, which dirties the control, invalidates, calls
+  `notify_view_change` and raises `Change("point")` like an automation put.
+- Checked: `scripts\smoke-test.ps1` posts a click on A and three
+  `WM_KEYDOWN`/`VK_RIGHT` in a slide show; the saved deck's `GeoBoard` stream
+  holds `A_X = -1.3` (`saved A_X = -1.3 after three Right presses: True`).
+  The check scans for a double close to `-1.3`, because the nudge accumulates
+  rounding. `selftest.exe` is unchanged (it creates the control without a
+  window, so it cannot exercise keys).
+
 ## Fixed (view round)
 
 ### 20. The view was hard-coded into `make_view`
@@ -239,6 +260,8 @@ pan, and the EMF the slide shows was always the whole box.
   for; `SetData` stays `E_NOTIMPL`.
 - The zoom limits [0.25, 8] are fixed constants; there is no property page to
   change them.
+- The arrow-key step (0.1 / 0.5) is a constant too; the selection is not
+  shown in the EMF, only in the control window.
 - `EnumConnectionPoints` still returns one connection point; adding a second
   source is a later change.
 - `GEOCTL_TRACE` still uses `fopen` per call; it is a debug switch, not a

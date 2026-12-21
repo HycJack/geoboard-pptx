@@ -156,7 +156,7 @@ static bool clip_line(double ax, double ay, double bx, double by,
     return true;
 }
 
-static void draw_board(const Board &b, const ViewState &vs, HDC dc, int w, int h) {
+static void draw_board(const Board &b, const ViewState &vs, int sel, HDC dc, int w, int h) {
     View v = make_view(w, h, vs);
     RECT all = { 0, 0, w, h };
     FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
@@ -203,6 +203,17 @@ static void draw_board(const Board &b, const ViewState &vs, HDC dc, int w, int h
         SelectObject(dc, op);
         SelectObject(dc, ob);
         DeleteObject(br);
+        // The point picked with a click, and moved by the arrow keys, is
+        // ringed. The ring is drawn in the window only (not in the EMF).
+        if (i == sel) {
+            HPEN ring = CreatePen(PS_SOLID, 2, RGB(245, 158, 11));
+            HGDIOBJ rp = SelectObject(dc, ring);
+            HGDIOBJ rb = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Ellipse(dc, cx - 9, cy - 9, cx + 9, cy + 9);
+            SelectObject(dc, rb);
+            SelectObject(dc, rp);
+            DeleteObject(ring);
+        }
         TextOutA(dc, cx + 8, cy - 20, names[i], 1);
     }
 
@@ -529,6 +540,20 @@ class GeoCtl : public IOleObject,
         m_view.cy = kViewDefaultCy;
         m_view.zoom = kViewDefaultZoom;
         changed_view();
+    }
+    // Arrow keys move the point selected with a click (or Tab) by a step in
+    // world units. It goes through the same notification as an automation put,
+    // so the slide and any client see the moved point.
+    bool nudge_sel(double dx, double dy) {
+        Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
+        if (m_sel < 0 || m_sel > 3) return false;
+        p[m_sel]->x += dx;
+        p[m_sel]->y += dy;
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("point");
+        return true;
     }
     void set_coord_value(int id, double v) {
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
@@ -887,7 +912,7 @@ class GeoCtl : public IOleObject,
         RECT rc = { 0, 0, w * 2540 / 96, h * 2540 / 96 };
         HDC dc = CreateEnhMetaFileA(ref, NULL, &rc, "GeoBoard\0\0");
         if (!dc) { ReleaseDC(NULL, ref); return NULL; }
-        draw_board(b, vs, dc, w, h);
+        draw_board(b, vs, -1, dc, w, h);
         HENHMETAFILE emf = CloseEnhMetaFile(dc);
         ReleaseDC(NULL, ref);
         return emf;
@@ -1063,7 +1088,7 @@ class GeoCtl : public IOleObject,
         HDC mem = CreateCompatibleDC(target);
         HBITMAP bmp = CreateCompatibleBitmap(target, w, h);
         HGDIOBJ old = SelectObject(mem, bmp);
-        draw_board(m_board, m_view, mem, w, h);
+        draw_board(m_board, m_view, m_sel, mem, w, h);
         BitBlt(target, rc->left, rc->top, w, h, mem, 0, 0, SRCCOPY);
         SelectObject(mem, old);
         DeleteObject(bmp);
@@ -1085,6 +1110,7 @@ class GeoCtl : public IOleObject,
     Board m_board;
     ViewState m_view = { kViewDefaultCx, kViewDefaultCy, kViewDefaultZoom };
     int m_drag = -1;
+    int m_sel = -1;         // point picked by a click; the arrow keys move it
     int m_pan = 0;          // middle-button pan in progress
     int m_panx = 0, m_pany = 0;  // last cursor position while panning
     IAdviseSink *m_advise = NULL;
@@ -1411,6 +1437,9 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             float dx = (float)x - v.px(pts[i].x), dy = (float)y - v.py(pts[i].y);
             if (dx * dx + dy * dy < 12 * 12) { m_drag = i; break; }
         }
+        m_sel = m_drag;   // a click selects the point under the cursor
+        SetFocus(m_hwnd);
+        InvalidateRect(m_hwnd, NULL, FALSE);
         if (m_drag >= 0) {
             char buf[64];
             sprintf(buf, "drag start idx=%d at %d,%d", m_drag, x, y);
@@ -1484,6 +1513,24 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         end_drag(true);
         if (m_pan) { m_pan = 0; changed_view(); }
         return 0;
+    // The arrow keys move the selected point; Tab moves the selection on.
+    case WM_GETDLGCODE:
+        return DLGC_WANTARROWS | DLGC_WANTTAB;
+    case WM_KEYDOWN: {
+        double step = (GetKeyState(VK_SHIFT) & 0x8000) ? 0.5 : 0.1;
+        switch (wp) {
+        case VK_LEFT:  nudge_sel(-step, 0); return 0;
+        case VK_RIGHT: nudge_sel(step, 0); return 0;
+        case VK_UP:    nudge_sel(0, step); return 0;
+        case VK_DOWN:  nudge_sel(0, -step); return 0;
+        case VK_TAB:
+            m_sel = (GetKeyState(VK_SHIFT) & 0x8000) ? (m_sel <= 0 ? 3 : m_sel - 1)
+                                                     : (m_sel + 1) % 4;
+            InvalidateRect(m_hwnd, NULL, FALSE);
+            return 0;
+        }
+        return DefWindowProcA(m_hwnd, msg, wp, lp);
+    }
     case WM_SETCURSOR: {
         if (LOWORD(lp) != HTCLIENT) return DefWindowProcA(m_hwnd, msg, wp, lp);
         int cw = 560, ch = 360;

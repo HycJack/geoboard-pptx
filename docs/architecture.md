@@ -122,6 +122,13 @@ position. While dragging, the point follows the cursor in world coordinates
 control dirty and tells the client through `IAdviseSink::OnViewChange` and
 `IOleClientSite::SaveObject`, so the slide keeps the new state.
 
+A click (or `WM_KEYDOWN` with Tab and Shift-Tab) selects a point into `m_sel`;
+`draw_board` rings the selection in the window only (the EMF passes `-1`).
+`WM_KEYDOWN` with an arrow moves the selected point by 0.1 world units (0.5
+with Shift held), dirties the control and raises `Change("point")` the same
+way an automation put does. `WM_GETDLGCODE` asks for arrows and Tab so the
+dialog manager does not swallow them.
+
 ## Files
 
 - `src/geo_ctl.cpp` — everything: model, drawing, the COM object, the
