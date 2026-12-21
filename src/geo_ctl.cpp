@@ -2452,7 +2452,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
 
 class Factory : public IClassFactory {
   public:
-    Factory() : m_ref(1) {}
+    Factory() : m_ref(1) { InterlockedIncrement(&g_objects); }
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
         if (!ppv) return E_POINTER;
         *ppv = NULL;
@@ -2465,7 +2465,14 @@ class Factory : public IClassFactory {
     STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
     STDMETHODIMP_(ULONG) Release() {
         LONG n = InterlockedDecrement(&m_ref);
-        if (n == 0) delete this;
+        if (n == 0) {
+            // A class factory is an object the DLL manages too: DllCanUnloadNow
+            // must keep the DLL loaded while a caller still holds one, or the
+            // caller's next CreateInstance calls into unloaded code (finding
+            // 63, the class factory does not count as a DLL object).
+            delete this;
+            InterlockedDecrement(&g_objects);
+        }
         return n > 0 ? (ULONG)n : 0;
     }
   private:

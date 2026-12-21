@@ -33,6 +33,9 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 
 - Office calls `LoadLibrary` on the DLL itself and then `DllGetClassObject`
   directly, not through `CoGetClassObject`.
+- `DllCanUnloadNow` counts instances **and** class factories in one counter
+  (`g_objects`) plus `LockServer` locks (`g_locks`); a factory that is still
+  held keeps the DLL loaded (finding 63).
 - It creates the control **aggregated**: `IClassFactory::CreateInstance` gets a
   non-NULL outer and `IID_IUnknown`. The inner's `AddRef`/`Release` therefore
   forward to the outer, and `QueryInterface(IID_IUnknown)` returns the inner
@@ -102,8 +105,7 @@ arguments (`SetPoint(index, x, y)`, DISPID 104) read them from
 (`set_point`), which validates everything before writing, pushes one undo
 snapshot and raises one `Change("point")`.
 
-`GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through
-`LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to
+`GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through`LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to
 `LoadTypeLib` on the DLL itself, and answer with the `IGeoBoard` or the coclass
 type info (`IProvideClassInfo2::GetClassInfo`, `GetGUID` → event IID).
 

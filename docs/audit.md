@@ -6,7 +6,40 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-62, newest first).
+the file (findings 20-63, newest first).
+
+## Fixed (class factory round)
+
+### 63. DllCanUnloadNow did not count the class factory, so the DLL could say it was unloadable while one was held
+
+`DllCanUnloadNow` answered `S_OK` when `g_objects == 0` and `g_locks == 0`, and
+`g_objects` counted `GeoCtl` instances only. A class factory handed out by
+`DllGetClassObject`/`CoGetClassObject` is an object the DLL manages too; the
+COM documentation says `DllCanUnloadNow` has to answer `S_FALSE` for "any
+existing references to objects that the DLL manages". With no live instance
+but a factory still held (a container that caches its factory, as many do),
+the DLL reported `S_OK`, and `CoFreeUnusedLibraries` could unload the DLL
+under the caller's next `CreateInstance`. Worse, the `GeoCtl` destructor
+counts down after a factory that was never counted: the first released
+instance after a held factory made `g_objects` go to -1, which reads as "not
+zero" only by accident and never reaches zero again in a 32-bit `LONG` sense
+until enough instances are released.
+
+- Fix: `Factory`'s constructor and last `Release` now increment/decrement
+  `g_objects` (the same counter `GeoCtl` uses), so a held factory keeps the
+  DLL loaded and releases its count when destroyed.
+- Checked: `tools\selftest.cpp` (after `board->Release()`): `DllCanUnloadNow`
+  with nothing alive is `S_OK`; `CoGetClassObject` hands out a factory;
+  `DllCanUnloadNow` is `S_FALSE` while that factory is held; still
+  `S_FALSE` after `CreateInstance` creates an instance; still `S_FALSE` after
+  the instance is released; `S_OK` again after the factory is released.
+  **Before the fix:** with the `Factory` count removed from the constructor
+  and destructor, `195 checks, 3 failed` (`DllCanUnloadNow says yes with no
+  object and no class factory alive`, `... says no while an instance is
+  alive`, `... says yes once the factory and the instance are released`);
+  with the counting in the constructor only, `195 checks, 2 failed`. With the
+  fix `195 checks, 0 failed` (was 188). `scripts\smoke-test.ps1` re-run: all
+  twenty-one checks `True`.
 
 ## Fixed (gesture round)
 

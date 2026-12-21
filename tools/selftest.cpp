@@ -1799,6 +1799,37 @@ int main(void) {
         sink2->Release();
     }
     board->Release();
+
+    // DllCanUnloadNow: a class factory is an object the DLL manages (finding
+    // 63). Before, the factory was not counted, so with a factory outstanding
+    // and no instance alive the DLL reported S_OK and CoFreeUnusedLibraries
+    // could unload it under the caller's next CreateInstance.
+    {
+        HMODULE mod = GetModuleHandleA("GeoBoard.dll");
+        typedef HRESULT (STDAPICALLTYPE *CanUnloadFn)(void);
+        CanUnloadFn canUnload = mod ? (CanUnloadFn)GetProcAddress(mod, "DllCanUnloadNow") : NULL;
+        check(canUnload != NULL, "GeoBoard.dll exports DllCanUnloadNow");
+        if (canUnload) {
+            check(canUnload() == S_OK,
+                  "DllCanUnloadNow says yes with no object and no class factory alive");
+            IClassFactory *fac = NULL;
+            HRESULT hf = CoGetClassObject(CLSID_GeoBoard, CLSCTX_INPROC_SERVER, NULL,
+                                          IID_IClassFactory, (void **)&fac);
+            check(SUCCEEDED(hf) && fac != NULL, "CoGetClassObject hands out the class factory");
+            check(canUnload() == S_FALSE,
+                  "DllCanUnloadNow says no while a class factory is held");
+            IUnknown *ob = NULL;
+            HRESULT hc = fac ? fac->CreateInstance(NULL, IID_IUnknown, (void **)&ob) : E_FAIL;
+            check(SUCCEEDED(hc) && ob != NULL && canUnload() == S_FALSE,
+                  "DllCanUnloadNow says no while an instance is alive");
+            if (ob) ob->Release();
+            check(canUnload() == S_FALSE,
+                  "the released instance leaves the factory still counted");
+            if (fac) fac->Release();
+            check(canUnload() == S_OK,
+                  "DllCanUnloadNow says yes once the factory and the instance are released");
+        }
+    }
     CoUninitialize();
 
     printf("\n%d checks, %d failed\n", g_checks, g_failed);

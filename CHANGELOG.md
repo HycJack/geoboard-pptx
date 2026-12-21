@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.0 — 2026-12-22
+
+- `DllCanUnloadNow` now counts the class factory: a factory still held keeps
+  the DLL loaded, and releasing it brings the count back (finding 63). Before,
+  a cached factory with no live instance reported `S_OK`, so the DLL could be
+  unloaded under the caller's next `CreateInstance`.
+- `tools\selftest.cpp` 188 → 195 checks, 0 failed (the new checks fail without
+  the fix); `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
+
 ## 0.31.0 — 2026-12-22
 
 - Undo, Reset, FitView, a coordinate put or a Load while a drag or pan is in
