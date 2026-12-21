@@ -970,6 +970,33 @@ int main(void) {
         check(hr == DISP_E_BADPARAMCOUNT && SUCCEEDED(board->get_B_X(&kept)) && approx(kept, 2.5),
               "Invoke B_X = 1e7 is refused with DISP_E_BADPARAMCOUNT and leaves 2.5");
 
+        // Finding 84: riid is reserved in both GetIDsOfNames and Invoke and must
+        // be IID_NULL; any other interface identifier has to be refused with
+        // DISP_E_UNKNOWNINTERFACE (one of Invoke's documented return values).
+        // The control ignored it: an Invoke naming IID_IDispatch wrote the
+        // property and a GetIDsOfNames naming it resolved the name.
+        {
+            LPOLESTR n1 = (LPOLESTR)L"B_X";
+            DISPID idBad = 0;
+            HRESULT hg = disp->GetIDsOfNames(IID_IDispatch, &n1, 1, LOCALE_USER_DEFAULT, &idBad);
+            check(hg == DISP_E_UNKNOWNINTERFACE && idBad == 0 && approx(kept, 2.5),
+                  "GetIDsOfNames with a riid other than IID_NULL is refused with DISP_E_UNKNOWNINTERFACE (finding 84)");
+        }
+        {
+            VARIANT barg;
+            VariantInit(&barg);
+            barg.vt = VT_R8;
+            barg.dblVal = 6.25;
+            DISPPARAMS bparams = { &barg, NULL, 1, 0 };
+            HRESULT hi = disp->Invoke(3, IID_IDispatch, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT,
+                                      &bparams, NULL, NULL, NULL);
+            double keptRiid = 0;
+            board->get_B_X(&keptRiid);
+            check(hi == DISP_E_UNKNOWNINTERFACE && approx(keptRiid, 2.5),
+                  "Invoke with a riid other than IID_NULL is refused with DISP_E_UNKNOWNINTERFACE and writes nothing (finding 84)");
+            board->put_B_X(2.5);   // the refused put must not have moved it; keep the later checks' baseline
+        }
+
         // Finding 82: the wFlags of IDispatch::Invoke say what kind of call
         // this is, and the object has to refuse a flag that does not describe
         // the member. DISPATCH_PROPERTYPUTREF is a reference assignment and is

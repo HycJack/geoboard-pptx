@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.56.0 — 2026-12-22
+
+- `GetIDsOfNames` and `Invoke` now refuse a `riid` other than `IID_NULL` with
+  `DISP_E_UNKNOWNINTERFACE` (finding 84). The parameter was ignored, so an
+  `Invoke` naming `IID_IDispatch` wrote the property and a `GetIDsOfNames`
+  naming it resolved the name.
+- `tools\selftest.cpp` 298 → 300 checks, 0 failed (both fail against the
+  0.55.0 DLL: `300 checks, 2 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.55.0 — 2026-12-22
 
 - `IPropertyPage::Apply` now writes every object the frame handed to

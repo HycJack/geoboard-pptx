@@ -1289,8 +1289,13 @@ class GeoCtl : public IOleObject,
         ti->AddRef();
         return S_OK;
     }
-    STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) {
+    STDMETHODIMP GetIDsOfNames(REFIID riid, LPOLESTR *names, UINT count, LCID, DISPID *ids) {
         note("GetIDsOfNames");
+        // riid is reserved and must be IID_NULL in both IDispatch lookups
+        // (finding 84): the control answered any other interface identifier as
+        // if it were the right one, where the contract's answer is
+        // DISP_E_UNKNOWNINTERFACE.
+        if (!IsEqualIID(riid, IID_NULL)) return DISP_E_UNKNOWNINTERFACE;
         // The arguments are checked against the IDispatch contract (finding
         // 77). A count of zero and a null name in the array are invalid
         // arguments: E_INVALIDARG and nothing written, instead of E_POINTER
@@ -1305,13 +1310,16 @@ class GeoCtl : public IOleObject,
         if (!ti) return E_FAIL;
         return DispGetIDsOfNames(ti, names, count, ids);
     }
-    STDMETHODIMP Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *dp, VARIANT *result,
+    STDMETHODIMP Invoke(DISPID id, REFIID riid, LCID, WORD flags, DISPPARAMS *dp, VARIANT *result,
                         EXCEPINFO *, UINT *) {
         {
             char buf[64];
             sprintf(buf, "Invoke dispid=%ld flags=0x%X", (long)id, (unsigned)flags);
             note(buf);
         }
+        // riid must be IID_NULL; any other identifier is DISP_E_UNKNOWNINTERFACE
+        // (finding 84), before any work is done.
+        if (!IsEqualIID(riid, IID_NULL)) return DISP_E_UNKNOWNINTERFACE;
         // The flags say what kind of call this is (finding 82): with none of
         // the four bits there is no call to make, and DISPATCH_PROPERTYPUTREF
         // is a reference assignment, valid only for a property that takes an

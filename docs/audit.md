@@ -6,8 +6,29 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-83, newest first; feature rounds are titled `Added` and
+the file (findings 20-84, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (riid round)
+
+### 84. `GetIDsOfNames` and `Invoke` ignored `riid`
+
+Both `IDispatch` entry points take an interface identifier that the contract
+reserves: it must be `IID_NULL`, and `Invoke`'s documented return list has
+`DISP_E_UNKNOWNINTERFACE` for any other value. The control ignored the
+parameter in both methods: an `Invoke` naming `IID_IDispatch` put the property
+and a `GetIDsOfNames` naming it resolved the name, so a caller that passed the
+wrong identifier was told the call had been made on an interface it never
+named.
+
+- Fix: `GetIDsOfNames` and `Invoke` both answer `DISP_E_UNKNOWNINTERFACE` for a
+  `riid` other than `IID_NULL`, checked before any lookup or write.
+- Checked: `tools\selftest.cpp` (298 → 300 checks, 0 failed): a `GetIDsOfNames`
+  with `IID_IDispatch` writes no DISPID and answers `DISP_E_UNKNOWNINTERFACE`,
+  and an `Invoke` put with `IID_IDispatch` answers the same and leaves `B_X` at
+  its value. Against the 0.55.0 DLL both fail (`300 checks, 2 failed`: the
+  lookup resolved and the put wrote 6.25). Smoke re-run: twenty-one checks
+  `True`.
 
 ## Fixed (multi-object apply round)
 
