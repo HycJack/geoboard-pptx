@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.0 — 2026-12-22
+
+- The property page writes back only the fields the user edited (finding
+  68): before, `Apply` wrote all twelve fields from text shown rounded to six
+  significant digits, so pressing OK without editing rounded a coordinate,
+  the zoom or the grid step. `tools\selftest.cpp` 220 → 222 checks, 0 failed
+  (both new checks fail without the fix); `scripts\smoke-test.ps1` re-run:
+  all twenty-one checks `True`.
+
 ## 0.36.0 — 2026-12-22
 
 - `Zoom`, `ViewCenterX` and `ViewCenterY` written through the interface,

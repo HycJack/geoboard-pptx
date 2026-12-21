@@ -611,6 +611,27 @@ int main(void) {
                 board->get_Zoom(&z2);
                 check(SUCCEEDED(hr) && approx(z2, 2.0) && page->IsPageDirty() == S_FALSE,
                       "Apply with valid fields writes them and clears the dirty flag");
+                // Finding 68: the dialog shows the control's values rounded
+                // ("%.6g"), so an Apply that writes every field back would
+                // round a value the user never edited. Only an edited field
+                // may be written.
+                board->put_A_X(0.123456789);
+                page->SetObjects(1, objs);   // reloads the fields from the control
+                char shown[64] = "";
+                GetDlgItemTextA(dlg, IDC_PROP_AX, shown, sizeof shown);
+                hr = page->Apply();          // OK with nothing edited
+                double axKept = 0;
+                board->get_A_X(&axKept);
+                check(SUCCEEDED(hr) && shown[0] != 0 && atof(shown) != 0.123456789 &&
+                      axKept == 0.123456789,
+                      "Apply without an edit keeps an unedited value exact (finding 68)");
+                SetDlgItemTextA(dlg, IDC_PROP_ZOOM, "2.5");
+                hr = page->Apply();
+                double zoom3 = 0, axKept2 = 0;
+                board->get_Zoom(&zoom3);
+                board->get_A_X(&axKept2);
+                check(SUCCEEDED(hr) && approx(zoom3, 2.5) && axKept2 == 0.123456789,
+                      "editing one field leaves the unedited ones exact (finding 68)");
             }
             page->Deactivate();
             if (parent) DestroyWindow(parent);

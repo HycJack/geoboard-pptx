@@ -102,6 +102,9 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   control's values through `IGeoBoard` on `Activate`, marks itself dirty
   through the page site on an edit, validates every field before writing, and
   writes the changed ones one property put each on `Apply` (finding 65).
+  "Changed" means a field the user typed in: the dialog shows values rounded
+  to six significant digits, so `Apply` writes only the fields whose
+  `EN_CHANGE` arrived since the load (finding 68).
   `WM_INITDIALOG` fires inside `CreateDialogParam`, so the dialog procedure
   records the handle before it loads the values.
 

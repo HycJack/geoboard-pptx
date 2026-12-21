@@ -2485,9 +2485,10 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
 // ---- property page -------------------------------------------------------
 // The control's page (ISpecifyPropertyPages): the four points (X and Y each),
 // the view (zoom and centre) and the grid step in one dialog. It reads the
-// values through IGeoBoard when the dialog is created and writes them back on
-// Apply, one property put per changed field (so each changed field is its own
-// undo step and Change event, as scripting would make them). Every field is
+// values through IGeoBoard when the dialog is created and writes back on
+// Apply only the fields the user edited, one property put each (so each one
+// is its own undo step and Change event, as scripting would make them, and a
+// value shown rounded is not written back unchanged). Every field is
 // validated first: a field that is not a number, a zoom outside [kZoomMin,
 // kZoomMax], a coordinate the board cannot keep, refuses the whole Apply and
 // changes nothing.
@@ -2495,6 +2496,7 @@ class GeoPropPage : public IPropertyPage {
   public:
     GeoPropPage() : m_ref(1), m_site(NULL), m_objects(NULL), m_nObjects(0), m_dlg(NULL),
                     m_dirty(false), m_loading(false) {
+        for (int i = 0; i < 12; i++) m_edited[i] = false;
         InterlockedIncrement(&g_objects);
     }
     ~GeoPropPage() {
@@ -2611,13 +2613,23 @@ class GeoPropPage : public IPropertyPage {
         if (ok && (!coord_usable(v[9]) || !coord_usable(v[10]))) ok = false;
         if (ok && !snap_usable(v[11])) ok = false;
         if (ok) {
-            b->put_A_X(v[0]); b->put_A_Y(v[1]);
-            b->put_B_X(v[2]); b->put_B_Y(v[3]);
-            b->put_C_X(v[4]); b->put_C_Y(v[5]);
-            b->put_D_X(v[6]); b->put_D_Y(v[7]);
-            b->put_Zoom(v[8]);
-            b->put_ViewCenterX(v[9]); b->put_ViewCenterY(v[10]);
-            b->put_Snap(v[11]);
+            // Only a field the user edited is written: the dialog shows the
+            // values rounded to six significant digits, so writing every
+            // field back on OK would round a value no one changed (finding
+            // 68). Each edited field is one property put, so it is its own
+            // undo step and Change event, as scripting would make it.
+            if (m_edited[0]) b->put_A_X(v[0]);
+            if (m_edited[1]) b->put_A_Y(v[1]);
+            if (m_edited[2]) b->put_B_X(v[2]);
+            if (m_edited[3]) b->put_B_Y(v[3]);
+            if (m_edited[4]) b->put_C_X(v[4]);
+            if (m_edited[5]) b->put_C_Y(v[5]);
+            if (m_edited[6]) b->put_D_X(v[6]);
+            if (m_edited[7]) b->put_D_Y(v[7]);
+            if (m_edited[8]) b->put_Zoom(v[8]);
+            if (m_edited[9]) b->put_ViewCenterX(v[9]);
+            if (m_edited[10]) b->put_ViewCenterY(v[10]);
+            if (m_edited[11]) b->put_Snap(v[11]);
         }
         b->Release();
         if (!ok) return E_FAIL;
@@ -2667,6 +2679,9 @@ class GeoPropPage : public IPropertyPage {
         IGeoBoard *b = NULL;
         if (FAILED(target(&b)) || !b) return;
         m_loading = true;
+        // The fields as shown are the control's values now: whatever the user
+        // had edited before is either applied or gone (finding 68).
+        for (int i = 0; i < 12; i++) m_edited[i] = false;
         double v = 0;
         b->get_A_X(&v); set_num(IDC_PROP_AX, v);
         b->get_A_Y(&v); set_num(IDC_PROP_AY, v);
@@ -2697,6 +2712,7 @@ class GeoPropPage : public IPropertyPage {
     HWND m_dlg;
     bool m_dirty;
     bool m_loading;
+    bool m_edited[12];   // the field was typed in since the dialog was loaded
 };
 
 INT_PTR CALLBACK GeoPropPage::DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
@@ -2717,8 +2733,10 @@ INT_PTR CALLBACK GeoPropPage::DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) 
     switch (msg) {
     case WM_COMMAND: {
         int id = LOWORD(wp);
-        if (id >= IDC_PROP_AX && id <= IDC_PROP_SNAP && HIWORD(wp) == EN_CHANGE && !page->m_loading)
+        if (id >= IDC_PROP_AX && id <= IDC_PROP_SNAP && HIWORD(wp) == EN_CHANGE && !page->m_loading) {
+            page->m_edited[id - IDC_PROP_AX] = true;   // finding 68
             page->mark_dirty();
+        }
         return TRUE;
     }
     case WM_NCDESTROY:

@@ -204,10 +204,10 @@ back, it leaves no second undo step, a bad index or a coordinate above 1e6 is
 refused with nothing moved, a move to the point's own place saves nothing, and
 too few arguments answer `DISP_E_BADPARAMCOUNT`. An `Undo` during a drag is
 checked too: it takes the drag back and ends the gesture, so the next mouse
-move moves nothing (finding 62). A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65). A key pressed during a drag (zoom, nudge,
+move moves nothing (finding 62). A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (220 checks) and exits non-zero if any failed.
+prints one line per check (222 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

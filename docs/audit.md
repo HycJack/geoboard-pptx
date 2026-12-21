@@ -6,7 +6,31 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-67, newest first).
+the file (findings 20-68, newest first).
+
+## Fixed (property page apply round)
+
+### 68. Pressing OK in the property page wrote back every field from text rounded to six digits
+
+`GeoPropPage::Apply` wrote all twelve fields into the control, whether or
+not the user had touched them, and `load_fields` shows each value with
+`"%.6g"`. So opening the properties dialog on a board and pressing OK — a
+no-op — silently rewrote coordinates, the zoom and the grid step from the
+rounded text: `A_X = 0.123456789` became `0.123457`, and the rewrite was a
+real change (dirty flag, `Change("point")`).
+
+- Fix: the page keeps one flag per field (`m_edited[12]`), set in the
+  dialog's `EN_CHANGE` handler (when not loading) and cleared by
+  `load_fields`; `Apply` writes only the fields that were edited. Editing one
+  field no longer touches the others.
+- Checked: `tools\selftest.cpp` property page block, after the existing
+  Apply checks: `put_A_X(0.123456789)`, `SetObjects` to reload (the field
+  shows `0.123457`), `Apply` with nothing edited leaves `A_X` bit-exact
+  (`Apply without an edit keeps an unedited value exact (finding 68)`), and
+  editing only `Zoom` to 2.5 leaves `A_X` exact
+  (`editing one field leaves the unedited ones exact (finding 68)`). Both
+  fail before the fix (`222 checks, 2 failed`); with it `222 checks, 0 failed`
+  (was 220). `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
 
 ## Fixed (view put round)
 
