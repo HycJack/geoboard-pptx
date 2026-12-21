@@ -47,25 +47,33 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - Outside a slide show, PowerPoint shows the control as a still picture (an EMF
   it asks for through `IDataObject::GetData`); the picture is refreshed when a
   drag ends.
+- The construction is scriptable: `IGeoBoard` exposes the four points
+  read/write, `E_X`, `E_Y`, `Radius` read-only and `Reset()`, and the control
+  raises a `Change(what)` event. See [`docs/automation.md`](docs/automation.md)
+  for the property table, the event and how to reach them.
 
 ## What does not
 
 - The construction is fixed: four points, the circle, the line and E. No zoom,
   panning or new objects yet.
-- No events and no scriptable properties yet; `IDispatch` is implemented but
-  exposes nothing (a type library is registered for later use).
 - The picture on the slide is refreshed when a drag ends, not while it runs.
+- `Slide.Shapes("GeoBoard1").OLEFormat.Object` in PowerPoint returns a shell
+  object without the control's own properties (PowerPoint's wrapper, not the
+  control's scripting: the same call through the CLSID works). Details in
+  [`docs/automation.md`](docs/automation.md).
 
 ## How it is built
 
 | File | What it is |
 |---|---|
-| `src/geo_ctl.cpp` | The control: COM interfaces, GDI drawing, drag handling, registration |
-| `src/geo_ctl.idl` | Type library: the empty `IGeoBoard` dispinterface and the `GeoBoard` coclass |
+| `src/geo_ctl.cpp` | The control: COM interfaces, the automation surface and events, GDI drawing, drag handling, registration |
+| `src/geo_ctl.idl` | Type library: the dual `IGeoBoard` interface, the `IGeoBoardEvents` source and the `GeoBoard` coclass |
 | `src/geo_ctl.rc`, `src/geo_ctl.def` | Typelib and version resources; the COM exports |
 | `build.cmd`, `register.cmd` | Build and register for the current user |
 | `scripts/insert-slide.ps1` | Create a one-slide `.pptx` holding the control |
+| `tools/selftest.cpp` | Checks the scripting surface and the event source without PowerPoint |
 | `docs/architecture.md` | The COM contract Office actually uses, and the code layout |
+| `docs/automation.md` | Properties, the `Change` event, and what PowerPoint's wrapper hides |
 | `docs/audit.md` | Findings from the code audit, with what was fixed |
 
 Build outputs (`GeoBoard.dll`, `GeoBoard.tlb`, `*.obj`, `*.res`) are not
@@ -80,22 +88,40 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
+The type library is registered for the locale-neutral key (`0`) **and** for
+the locales a host actually asks for (`409`, the user's and the machine's own
+locale). That matters on a machine that has an older GeoBoard type library
+under `HKLM`: a host that resolves the library by locale would otherwise get
+the stale one back and fail with `TYPE_E_ELEMENTNOTFOUND` because its coclass
+no longer matches the registered CLSID. See finding 14 in
+[`docs/audit.md`](docs/audit.md).
+
 ## Debug tracing
 
-A normal build is silent. Compile with `/DGEOCTL_TRACE` to have the control
-append every COM call it sees to `%TEMP%\GeoBoard-ctl.log`; the log shows what
-Office asks for, which is how the contract in `docs/architecture.md` was
-found.
+A normal build is silent. Compile with `/DGEOCTL_TRACE` (or
+`set GEOCTL_TRACE=1` before `build.cmd`) to have the control append every COM
+call it sees to `%TEMP%\GeoBoard-ctl.log`; the log shows what Office asks for,
+which is how the contract in `docs/architecture.md` was found. Set `GEOCTL_LOG`
+to a full file path to write the log elsewhere (a sandboxed process can be
+allowed to write to its working directory but not to `%TEMP%`).
 
 ## Verified
 
 Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
 
 - `AddOLEObject(60, 60, 400, 300, "GeoBoard.Control")` inserts `GeoBoard1`.
-- In a slide show, mouse input drags B; the exported slide shows the moved
-  construction, and saving and reopening restores the dragged points.
+- In a slide show, mouse input drags B; the saved deck keeps the moved
+  construction (`scripts\smoke-test.ps1` reports the drag and the saved file).
 - In Normal view, single and double clicks do not call `DoVerb`; in a slide
   show PowerPoint calls `DoVerb(-5)` and creates the control window.
+- `tools\selftest.exe`: 21 checks, 0 failed — direct interface, `IDispatch`
+  name lookup/invoke, a refused `NaN` write, and the `Change` event for a put
+  and for `Reset` through the connection point.
+- Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
+  `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
+- `LoadRegTypeLib` for the LIBID resolves the control's own type library for
+  every locale tried (user default, 0, 409, 804, system default): 27 functions
+  on `IGeoBoard`, where the stale machine-wide library answered 0.
 
 ## Licence
 

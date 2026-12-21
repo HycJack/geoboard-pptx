@@ -1,0 +1,211 @@
+// selftest.cpp - checks the GeoBoard control without PowerPoint.
+//
+// It creates the control from its CLSID and checks three things:
+//   1. the IGeoBoard dual interface answers the point properties, the
+//      read-only values derived from them, and Reset;
+//   2. the same properties work through IDispatch (the path a script host
+//      uses), including GetIDsOfNames and a put followed by a get;
+//   3. changing the construction through the interface raises the Change
+//      event on the control's connection point, with the right argument.
+//
+// Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
+//   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib
+// Run:
+//   selftest.exe
+// Exit code 0 means every check passed.
+
+#include <windows.h>
+#include <ole2.h>
+#include <ocidl.h>
+#include <olectl.h>
+#include <stdio.h>
+#include <math.h>
+#include <initguid.h>
+
+// The GUIDs of geo_ctl.idl. Kept here so the tool does not need GeoBoard.tlb
+// to be importable at build time.
+DEFINE_GUID(CLSID_GeoBoard, 0xa3f5b2c1, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+DEFINE_GUID(IID_IGeoBoard, 0xa3f5b2c3, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+
+// IGeoBoard, in IDL declaration order (a dual interface also carries the
+// IDispatch methods in front of its own).
+struct IGeoBoard : public IDispatch {
+    virtual HRESULT STDMETHODCALLTYPE get_A_X(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_A_X(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_A_Y(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_A_Y(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_B_X(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_B_X(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_B_Y(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_B_Y(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_C_X(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_C_X(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_C_Y(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_C_Y(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_D_X(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_D_X(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_D_Y(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_D_Y(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_E_X(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_E_Y(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Radius(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Reset(void) = 0;
+};
+
+static int g_checks, g_failed;
+
+static void check(bool ok, const char *what) {
+    ++g_checks;
+    if (!ok) ++g_failed;
+    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+}
+
+static bool approx(double a, double b) {
+    double d = a - b;
+    if (d < 0) d = -d;
+    double scale = fabs(a) + fabs(b) + 1.0;
+    return d <= 1e-9 * scale;
+}
+
+// A sink for IGeoBoardEvents: the event is dispid 1 with one BSTR argument.
+class Sink : public IDispatch {
+public:
+    Sink() : refs(1), changes(0) { last[0] = 0; }
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_IDispatch) { *out = this; AddRef(); return S_OK; }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return ++refs; }
+    STDMETHODIMP_(ULONG) Release() { ULONG n = --refs; if (n == 0) delete this; return n; }
+    STDMETHODIMP GetTypeInfoCount(UINT *count) { if (count) *count = 0; return S_OK; }
+    STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo **ti) { if (ti) *ti = NULL; return E_NOTIMPL; }
+    STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR *, UINT, LCID, DISPID *) { return E_NOTIMPL; }
+    STDMETHODIMP Invoke(DISPID id, REFIID, LCID, WORD, DISPPARAMS *params,
+                        VARIANT *result, EXCEPINFO *, UINT *) {
+        if (id == 1 && params && params->cArgs >= 1) {
+            VARIANTARG *arg = &params->rgvarg[params->cArgs - 1];
+            if (arg->vt == VT_BSTR) {
+                last[0] = 0;
+                if (arg->bstrVal)
+                    WideCharToMultiByte(CP_ACP, 0, arg->bstrVal, -1, last, sizeof(last), NULL, NULL);
+            }
+            ++changes;
+        }
+        if (result) VariantInit(result);
+        return S_OK;
+    }
+    int refs;
+    int changes;
+    char last[64];
+};
+
+int main(void) {
+    HRESULT hr = CoInitialize(NULL);
+    if (FAILED(hr)) { printf("CoInitialize failed 0x%08lX\n", (unsigned long)hr); return 2; }
+
+    IGeoBoard *board = NULL;
+    hr = CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER, IID_IGeoBoard, (void **)&board);
+    check(SUCCEEDED(hr) && board != NULL, "control created from its CLSID");
+    if (!board) { CoUninitialize(); return 1; }
+
+    double a_x = 0, b_x = 0, b_x_after = 0, e_x = 0, e_y = 0, radius = 0;
+    check(SUCCEEDED(board->get_A_X(&a_x)) && approx(a_x, -1.6), "A_X reads -1.6");
+    check(SUCCEEDED(board->put_B_X(2.5)) && SUCCEEDED(board->get_B_X(&b_x)) && approx(b_x, 2.5),
+          "B_X accepts 2.5");
+    // The values derived from the construction must stay finite and positive
+    // where they are distances; their exact values are checked by geo --check
+    // in the CUI prototype this control was ported from.
+    check(SUCCEEDED(board->get_E_X(&e_x)) && SUCCEEDED(board->get_E_Y(&e_y)) &&
+          SUCCEEDED(board->get_Radius(&radius)) &&
+          e_x == e_x && e_y == e_y && radius == radius && radius > 0,
+          "E and Radius are readable and finite");
+    check(SUCCEEDED(board->Reset()) && SUCCEEDED(board->get_B_X(&b_x_after)) &&
+          approx(b_x_after, 1.2), "Reset restores B_X = 1.2");
+
+    // A coordinate that is not a number must be refused, like an invalid
+    // stored construction (audit finding 9).
+    check(FAILED(board->put_A_X(sqrt(-1.0))), "put_A_X(NaN) is refused");
+    check(SUCCEEDED(board->get_A_X(&a_x)) && approx(a_x, -1.6), "A_X is unchanged after the refused put");
+
+    // IDispatch: the path a script host uses.
+    IDispatch *disp = NULL;
+    hr = board->QueryInterface(IID_IDispatch, (void **)&disp);
+    check(SUCCEEDED(hr) && disp != NULL, "IDispatch is available");
+    if (disp) {
+        LPOLESTR name = (LPOLESTR)L"B_X";
+        DISPID id = 0;
+        check(SUCCEEDED(disp->GetIDsOfNames(IID_NULL, &name, 1, LOCALE_USER_DEFAULT, &id)) && id == 3,
+              "GetIDsOfNames(B_X) gives dispid 3");
+
+        VARIANT arg;
+        VariantInit(&arg);
+        arg.vt = VT_R8;
+        arg.dblVal = 2.5;
+        DISPPARAMS params = { &arg, NULL, 1, 0 };
+        hr = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT, &params, NULL, NULL, NULL);
+        check(SUCCEEDED(hr), "Invoke DISPATCH_PROPERTYPUT B_X = 2.5");
+
+        VARIANT result;
+        VariantInit(&result);
+        DISPPARAMS empty = { NULL, NULL, 0, 0 };
+        hr = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &empty, &result, NULL, NULL);
+        check(SUCCEEDED(hr) && result.vt == VT_R8 && approx(result.dblVal, 2.5),
+              "Invoke DISPATCH_PROPERTYGET B_X returns 2.5");
+        VariantClear(&result);
+
+        // A name that does not exist must fail, not answer.
+        LPOLESTR bogus = (LPOLESTR)L"NoSuchProperty";
+        DISPID bad = 0;
+        check(FAILED(disp->GetIDsOfNames(IID_NULL, &bogus, 1, LOCALE_USER_DEFAULT, &bad)), "GetIDsOfNames(NoSuchProperty) fails");
+        disp->Release();
+    }
+
+    // Events: advise a sink and change the construction.
+    IConnectionPointContainer *cpc = NULL;
+    IConnectionPoint *cp = NULL;
+    Sink *sink = new Sink();
+    DWORD cookie = 0;
+    hr = board->QueryInterface(IID_IConnectionPointContainer, (void **)&cpc);
+    check(SUCCEEDED(hr) && cpc != NULL, "IConnectionPointContainer is available");
+    if (cpc) {
+        hr = cpc->FindConnectionPoint(IID_IGeoBoardEvents, &cp);
+        check(SUCCEEDED(hr) && cp != NULL, "connection point IGeoBoardEvents is found");
+    }
+    if (cp) {
+        IID got = GUID_NULL;
+        check(SUCCEEDED(cp->GetConnectionInterface(&got)) && IsEqualIID(got, IID_IGeoBoardEvents),
+              "GetConnectionInterface reports IGeoBoardEvents");
+        hr = cp->Advise((IDispatch *)sink, &cookie);
+        check(SUCCEEDED(hr) && cookie != 0, "sink advised");
+        DWORD second = 0;
+        hr = cp->Advise((IDispatch *)sink, &second);
+        check(hr == CONNECT_E_ADVISELIMIT, "a second sink is refused with CONNECT_E_ADVISELIMIT");
+        board->put_B_X(1.7);
+        check(sink->changes == 1 && lstrcmpA(sink->last, "point") == 0,
+              "putting B_X raises Change(\"point\")");
+        board->Reset();
+        check(sink->changes == 2 && lstrcmpA(sink->last, "reset") == 0,
+              "Reset raises Change(\"reset\")");
+        check(SUCCEEDED(cp->Unadvise(cookie)) && FAILED(cp->Unadvise(cookie)),
+              "Unadvise succeeds once and fails the second time");
+        board->put_B_X(1.9);
+        check(sink->changes == 2, "no event after Unadvise");
+        cp->Release();
+    }
+    if (cpc) cpc->Release();
+    sink->Release();
+
+    board->Release();
+    CoUninitialize();
+
+    printf("\n%d checks, %d failed\n", g_checks, g_failed);
+    return g_failed == 0 ? 0 : 1;
+}
+
+
+
+
+

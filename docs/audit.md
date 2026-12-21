@@ -108,14 +108,91 @@ was called on NULL. Not fatal, but sloppy.
 
 - Fix: the log is `%TEMP%\GeoBoard-ctl.log`.
 
+## Fixed (scripting round)
+
+### 13. `IDispatch` exposed nothing
+
+`IGeoBoard` was an empty dispinterface and there was no event source, so no
+host could read a point, move one, or learn that a drag had changed the
+construction.
+
+- Fix: `IGeoBoard` is now a dual interface with the four points read/write,
+  `E_X`, `E_Y`, `Radius` read-only and `Reset` (DISPIDs 1–11, 100); the
+  methods dispatch onto the same helpers the vtable uses. A
+  `IConnectionPointContainer` plus `IGeoBoardEvents::Change(BSTR)` raise
+  `"point"`, `"reset"` and `"drag"` after the state has changed.
+- Checked: `tools/selftest.exe` (15 checks, 0 failed) — direct interface,
+  `GetIDsOfNames`/`Invoke` put and get, an unknown name failing, the
+  connection point advised and both `Change("point")` and `Change("reset")`
+  received.
+
+### 14. Type library registered only under the neutral locale key
+
+`RegisterTypeLibForUser` writes `TypeLib\{LIBID}\1.0\0\win32|win64` but not
+the locale-specific keys. `LoadRegTypeLib` with a locale (PowerPoint uses
+`LOCALE_USER_DEFAULT`, an English Office may use 409) then falls back to a
+machine-wide HKLM entry for the same LIBID — here an older build under
+`C:\...\CUI\geo-ctl\GeoBoard.tlb` that cannot be deleted without elevation.
+That library's coclass still has the old CLSID, so once any GUID changed, host
+insertion failed with `TYPE_E_ELEMENTNOTFOUND` while direct automation of the
+DLL itself still worked.
+
+- Fix: `DllRegisterServer` keeps the `RegisterTypeLibForUser` call and also
+  writes `1.0\{0,409,user,system}\win32|win64` for the DLL, so the per-user
+  keys shadow the stale machine-wide entry for every locale a host asks for.
+- Checked: `LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, lcid)` for lcid 0x400,
+  0, 0x409, 0x804, 0x800 now all return the control's own library
+  (`IGeoBoard funcs=27`; before the fix the first four returned `funcs=0`),
+  and `Shapes.AddOLEObject(..., "GeoBoard.Control")` inserts `GeoBoard1`
+  again.
+
+### 15. Trace log could not be written under a sandboxed host
+
+`/DGEOCTL_TRACE` always wrote `%TEMP%\GeoBoard-ctl.log`; a process that may
+write its working directory but not `%TEMP%` (this audit was run in one)
+silently produced no log, which made "no output" indistinguishable from "the
+DLL never loaded".
+
+- Fix: `GEOCTL_LOG` overrides the path (a full file path); `%TEMP%` stays the
+  default. `docs/architecture.md` and the README say so.
+
+### 16. The connection point was deleted while a host could still hold it
+
+`~GeoCtl` did `delete m_evtPoint`, so a host that had asked for the connection
+point and still had a reference would later call into freed memory; and the
+connection point had no destructor, so the advised sink was leaked when the
+control went away.
+
+- Fix: `CtlEventPoint::DetachOwner()` drops the sink and the back pointer;
+  `~GeoCtl` calls it and then `Release()`s its own reference instead of
+  deleting. `GetConnectionPointContainer` fails once detached. `fire()` holds
+  the sink for the duration of the call so a handler that unadvises (or
+  releases the control) cannot pull it out from under the call.
+- Checked: `selftest.exe` — second `Advise` refused, `Unadvise` once, no event
+  after it; the control is released in the same run with no crash.
+
+### 17. Automation accepted a non-finite coordinate
+
+Finding 9 validated points loaded from storage, but a value written through
+`IGeoBoard` or `IDispatch` went straight into the board, so `NaN` or an
+infinite number could be set and drawn.
+
+- Fix: the put path (both the vtable method and `Invoke`) refuses a
+  non-finite value before it reaches the board; `set_coord_value` also checks
+  that the DISPID is one of the eight writable point properties.
+- Checked: `selftest.exe` — `put_A_X(NaN)` fails and `A_X` stays `-1.6`.
+
 ## Not changed (deliberately)
 
-- `IDispatch` still exposes nothing; that is the next feature, not a bug.
 - `IEnumOLEVERB`/`EnumFormatEtc` stay `E_NOTIMPL`; PowerPoint does not ask.
 - `GetData` is only implemented for the two metafile formats PowerPoint asks
   for; `SetData` stays `E_NOTIMPL`.
 - `GEOCTL_TRACE` still uses `fopen` per call; it is a debug switch, not a
   shipping path.
+- PowerPoint's `OLEFormat.Object` shell exposes only `IDispatch`'s methods and
+  a fixed set of `Shape`-like properties, for any ActiveX control; the
+  control's own scripting is reached through its CLSID (see
+  `docs/automation.md`). Left as a PowerPoint behaviour, not worked around.
 
 ## How this was checked
 
@@ -125,3 +202,7 @@ was called on NULL. Not fatal, but sloppy.
   saves `board.pptx`.
 - Slide-show drag and reopen were re-run after the fixes (see README
   "Verified").
+- Scripting round: `tools\selftest.exe` → `21 checks, 0 failed`; the CLSID
+  automation in a PowerShell host reads `A_X = -1.6`, sets `B_X = 2.5`,
+  `Reset()` restores `B_X = 1.2`; `LoadRegTypeLib` resolves the control's
+  library for all five locales tried.

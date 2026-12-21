@@ -55,6 +55,43 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 - `SetExtent`/`GetExtent` exchange **HIMETRIC** (0.01 mm). The extent drives
   the EMF size (`pixel_size`).
 
+## Automation and events
+
+`IGeoBoard` is a **dual** interface (`[dual, oleautomation]` in the IDL): its
+vtable carries the `IDispatch` methods first and then `get_A_X`/`put_A_X` …
+`get_Radius`/`Reset`, in declaration order. The C++ declaration of the
+interface has to follow the IDL order exactly, because a caller using the
+vtable from the type library indexes straight into it; the class
+(`GeoCtl`) implements the get/put pairs as ordinary virtual methods and the
+four `IDispatch` methods dispatch by DISPID onto the same helpers
+(`coord_value`, `set_coord_value`, `reset_board`).
+
+`GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through
+`LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to
+`LoadTypeLib` on the DLL itself, and answer with the `IGeoBoard` or the coclass
+type info (`IProvideClassInfo2::GetClassInfo`, `GetGUID` → event IID).
+
+The event source is a small `IConnectionPoint` implementation holding one
+`IDispatch*` sink. `Advise` asks the sink for `IDispatch` and answers
+`CONNECT_E_ADVISELIMIT`/`CONNECT_E_CANNOTCONNECT` as appropriate. `fire_change`
+calls `Invoke(1, …, DISPATCH_METHOD, [BSTR what])`; it is raised by
+`end_drag(true)` ("drag"), `set_coord_value` ("point") and `reset_board`
+("reset"), after the state has changed and before the client is notified.
+
+## Registration and the type library
+
+`DllRegisterServer` writes the CLSID, `InprocServer32`, `Control`,
+`Insertable`, `MiscStatus`, `ProgID`, `Version`, `TypeLib` and the ProgID key
+under `HKCU\Software\Classes`, and registers the type library with
+`RegisterTypeLibForUser` plus explicit `1.0\{0,409,user,system}\win32|win64`
+entries. The explicit locale keys are not redundant: `RegisterTypeLibForUser`
+writes only the neutral `0` key, and a machine-wide (HKLM) entry for another
+locale — which happens when an older build of this control was installed
+machine-wide — then wins for the locale a host asks for. The host gets the
+stale library, whose coclass GUID no longer matches the registered CLSID, and
+insertion fails with `TYPE_E_ELEMENTNOTFOUND` (0x8002802B). That failure was
+seen here with a renamed CLSID and is fixed by writing the locale keys.
+
 ## Persistence
 
 `IPersistStorage::Save` writes the four points as raw `Pt[4]` into the stream
@@ -72,10 +109,10 @@ control dirty and tells the client through `IAdviseSink::OnViewChange` and
 
 ## Files
 
-- `src/geo_ctl.cpp` — everything: model, drawing, the COM object, the class
-  factory, registration.
-- `src/geo_ctl.idl` — the type library. `IGeoBoard` is an empty dispinterface
-  for now; the coclass links CLSID, LIBID and the names.
+- `src/geo_ctl.cpp` — everything: model, drawing, the COM object, the
+  automation surface and event source, the class factory, registration.
+- `src/geo_ctl.idl` — the type library: dual `IGeoBoard`, the
+  `IGeoBoardEvents` source, the coclass linking CLSID, LIBID and the names.
 - `src/geo_ctl.def` — exports `DllGetClassObject`, `DllCanUnloadNow`,
   `DllRegisterServer`, `DllUnregisterServer` as `PRIVATE`.
 - `src/geo_ctl.rc` — resource id 1 is the type library, plus version info.

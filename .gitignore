@@ -5,6 +5,12 @@
 *.res
 *.tlb
 *.dll
+*.exe
 *.log
+*.pdb
 board.pptx
 board.png
+
+# local test leftovers
+selftest.exe
+trace.log

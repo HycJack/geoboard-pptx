@@ -23,6 +23,20 @@
 #include <initguid.h>
 // {A3F5B2C1-7D4E-4A9B-9C2D-6E1F0B3A5C7D}
 DEFINE_GUID(CLSID_GeoBoard, 0xa3f5b2c1, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+// {A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}
+DEFINE_GUID(LIBID_GeoBoardLib, 0xa3f5b2c2, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+// {A3F5B2C3-7D4E-4A9B-9C2D-6E1F0B3A5C7D}
+DEFINE_GUID(IID_IGeoBoard, 0xa3f5b2c3, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+// {A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D}
+DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+
+// DISPIDs, matching geo_ctl.idl.
+enum {
+    DISPID_A_X = 1, DISPID_A_Y, DISPID_B_X, DISPID_B_Y,
+    DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
+    DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
+    DISPID_RESET = 100
+};
 
 static const char *kProgID = "GeoBoard.Control";
 // Type library and interface GUIDs from geo_ctl.idl.
@@ -197,6 +211,34 @@ static void note(const char *what);
 static void note_iid(const char *what, REFIID riid);
 static void ensure_window_class();
 
+// The dual interface from geo_ctl.idl: IDispatch followed by the members in
+// declaration order (each property's get, then its put).
+struct IGeoBoard : public IDispatch {
+    virtual HRESULT STDMETHODCALLTYPE get_A_X(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_A_X(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_A_Y(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_A_Y(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_B_X(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_B_X(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_B_Y(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_B_Y(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_C_X(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_C_X(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_C_Y(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_C_Y(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_D_X(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_D_X(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_D_Y(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_D_Y(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_E_X(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_E_Y(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Radius(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Reset(void) = 0;
+};
+
+class GeoCtl;
+class CtlEventPoint;
+
 class GeoCtl : public IOleObject,
                public IOleControl,
                public IOleInPlaceObject,
@@ -204,10 +246,13 @@ class GeoCtl : public IOleObject,
                public IViewObject2,
                public IPersistStorage,
                public IDataObject,
-               public IDispatch {
+               public IProvideClassInfo2,
+               public IConnectionPointContainer,
+               public IGeoBoard {
   public:
     GeoCtl(IUnknown *outer) : m_ref(1), m_outer(outer), m_site(NULL), m_inPlaceSite(NULL),
-                             m_frame(NULL), m_hwnd(NULL), m_active(FALSE), m_uiActive(FALSE), m_dirty(FALSE) {
+                             m_frame(NULL), m_hwnd(NULL), m_active(FALSE), m_uiActive(FALSE), m_dirty(FALSE),
+                             m_typeInfo(NULL) {
         SetRectEmpty(&m_rect);
         // Extents are HIMETRIC (0.01 mm), as GetExtent/SetExtent exchange them.
         m_extent.cx = 560 * 2540 / 96;
@@ -240,8 +285,14 @@ class GeoCtl : public IOleObject,
             *ppv = static_cast<IPersistStorage *>(this);
         else if (IsEqualIID(riid, IID_IDataObject))
             *ppv = static_cast<IDataObject *>(this);
+        else if (IsEqualIID(riid, IID_IProvideClassInfo2) || IsEqualIID(riid, IID_IProvideClassInfo))
+            *ppv = static_cast<IProvideClassInfo2 *>(this);
+        else if (IsEqualIID(riid, IID_IConnectionPointContainer))
+            *ppv = static_cast<IConnectionPointContainer *>(this);
         else if (IsEqualIID(riid, IID_IDispatch))
             *ppv = static_cast<IDispatch *>(this);
+        else if (IsEqualIID(riid, IID_IGeoBoard))
+            *ppv = static_cast<IGeoBoard *>(this);
         if (*ppv) {
             AddRef();
             return S_OK;
@@ -371,11 +422,198 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP OnAmbientPropertyChange(DISPID) { return S_OK; }
     STDMETHODIMP FreezeEvents(BOOL) { return S_OK; }
 
-    // IDispatch: nothing scriptable yet
-    STDMETHODIMP GetTypeInfoCount(UINT *count) { if (!count) return E_POINTER; *count = 0; return S_OK; }
-    STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo **info) { if (info) *info = NULL; return E_NOTIMPL; }
-    STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR *, UINT, LCID, DISPID *) { return E_NOTIMPL; }
-    STDMETHODIMP Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS *, VARIANT *, EXCEPINFO *, UINT *) { return E_NOTIMPL; }
+    // IDispatch: the free points are read/write doubles (A_X ... D_Y), E and the
+    // radius are read-only, and Reset() restores the starting construction.
+    ITypeInfo *type_info() {
+        if (m_typeInfo) return m_typeInfo;
+        ITypeLib *lib = NULL;
+        HRESULT hr = LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT, &lib);
+        if (FAILED(hr) || !lib) {
+            // Fall back to the type library embedded in this DLL (resource id 1).
+            char path[MAX_PATH];
+            if (GetModuleFileNameA(g_hinst, path, MAX_PATH)) {
+                wchar_t wpath[MAX_PATH];
+                MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
+                LoadTypeLib(wpath, &lib);
+            }
+        }
+        if (lib) {
+            lib->GetTypeInfoOfGuid(IID_IGeoBoard, &m_typeInfo);
+            lib->Release();
+        }
+        return m_typeInfo;
+    }
+    double coord_value(int id) const {
+        const Pt p[4] = { m_board.A, m_board.B, m_board.C, m_board.D };
+        if (id >= DISPID_A_X && id <= DISPID_D_Y) {
+            const Pt &q = p[(id - DISPID_A_X) / 2];
+            return ((id - DISPID_A_X) % 2 == 0) ? q.x : q.y;
+        }
+        if (id == DISPID_E_X || id == DISPID_E_Y) {
+            Pt e;
+            if (!line_circle(m_board, &e)) return NAN;
+            return id == DISPID_E_X ? e.x : e.y;
+        }
+        if (id == DISPID_RADIUS) return circle_radius(m_board);
+        return 0.0;
+    }
+    void set_coord_value(int id, double v) {
+        Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
+        if (id < DISPID_A_X || id > DISPID_D_Y) return;
+        Pt *q = p[(id - DISPID_A_X) / 2];
+        if ((id - DISPID_A_X) % 2 == 0) q->x = v; else q->y = v;
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("point");
+    }
+    void reset_board() {
+        m_board = Board();
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("reset");
+    }
+    STDMETHODIMP GetTypeInfoCount(UINT *count) {
+        note("GetTypeInfoCount");
+        if (!count) return E_POINTER;
+        *count = 1;
+        return S_OK;
+    }
+    STDMETHODIMP GetTypeInfo(UINT index, LCID, ITypeInfo **info) {
+        note("GetTypeInfo");
+        if (!info) return E_POINTER;
+        *info = NULL;
+        if (index != 0) return DISP_E_BADINDEX;
+        ITypeInfo *ti = type_info();
+        if (!ti) return E_FAIL;
+        *info = ti;
+        ti->AddRef();
+        return S_OK;
+    }
+    STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) {
+        note("GetIDsOfNames");
+        if (!names || !ids || count == 0) return E_POINTER;
+        ITypeInfo *ti = type_info();
+        if (!ti) return E_FAIL;
+        return DispGetIDsOfNames(ti, names, count, ids);
+    }
+    STDMETHODIMP Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *dp, VARIANT *result,
+                        EXCEPINFO *, UINT *) {
+        {
+            char buf[64];
+            sprintf(buf, "Invoke dispid=%ld flags=0x%X", (long)id, (unsigned)flags);
+            note(buf);
+        }
+        if (flags & DISPATCH_METHOD) {
+            if (id == DISPID_RESET) {
+                reset_board();
+                if (result) VariantInit(result);
+                return S_OK;
+            }
+        }
+        if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
+            if (id < DISPID_A_X || id > DISPID_D_Y) return DISP_E_MEMBERNOTFOUND;
+            if (!dp || dp->cArgs < 1 || !dp->rgvarg) return DISP_E_BADPARAMCOUNT;
+            VARIANT val;
+            VariantInit(&val);
+            HRESULT hr = VariantChangeType(&val, &dp->rgvarg[0], 0, VT_R8);
+            if (FAILED(hr)) return hr;
+            double v = val.dblVal;
+            VariantClear(&val);
+            if (!_finite(v)) return DISP_E_BADPARAMCOUNT;
+            set_coord_value((int)id, v);
+            return S_OK;
+        }
+        if (id >= DISPID_A_X && id <= DISPID_RADIUS) {
+            if (result) {
+                VariantInit(result);
+                result->vt = VT_R8;
+                result->dblVal = coord_value((int)id);
+            }
+            return S_OK;
+        }
+        return DISP_E_MEMBERNOTFOUND;
+    }
+
+    // IGeoBoard (dual interface): the same values Invoke serves, called directly.
+    HRESULT get_value(int id, double *value) {
+        if (!value) return E_POINTER;
+        *value = coord_value(id);
+        return S_OK;
+    }
+    HRESULT put_value(int id, double value) {
+        // A coordinate from automation is checked like a loaded one: NaN or
+        // infinite would be drawn and dragged as garbage.
+        if (!_finite(value)) return DISP_E_BADPARAMCOUNT;
+        set_coord_value(id, value);
+        return S_OK;
+    }
+    STDMETHODIMP get_A_X(double *v) { return get_value(DISPID_A_X, v); }
+    STDMETHODIMP put_A_X(double v) { return put_value(DISPID_A_X, v); }
+    STDMETHODIMP get_A_Y(double *v) { return get_value(DISPID_A_Y, v); }
+    STDMETHODIMP put_A_Y(double v) { return put_value(DISPID_A_Y, v); }
+    STDMETHODIMP get_B_X(double *v) { return get_value(DISPID_B_X, v); }
+    STDMETHODIMP put_B_X(double v) { return put_value(DISPID_B_X, v); }
+    STDMETHODIMP get_B_Y(double *v) { return get_value(DISPID_B_Y, v); }
+    STDMETHODIMP put_B_Y(double v) { return put_value(DISPID_B_Y, v); }
+    STDMETHODIMP get_C_X(double *v) { return get_value(DISPID_C_X, v); }
+    STDMETHODIMP put_C_X(double v) { return put_value(DISPID_C_X, v); }
+    STDMETHODIMP get_C_Y(double *v) { return get_value(DISPID_C_Y, v); }
+    STDMETHODIMP put_C_Y(double v) { return put_value(DISPID_C_Y, v); }
+    STDMETHODIMP get_D_X(double *v) { return get_value(DISPID_D_X, v); }
+    STDMETHODIMP put_D_X(double v) { return put_value(DISPID_D_X, v); }
+    STDMETHODIMP get_D_Y(double *v) { return get_value(DISPID_D_Y, v); }
+    STDMETHODIMP put_D_Y(double v) { return put_value(DISPID_D_Y, v); }
+    STDMETHODIMP get_E_X(double *v) { return get_value(DISPID_E_X, v); }
+    STDMETHODIMP get_E_Y(double *v) { return get_value(DISPID_E_Y, v); }
+    STDMETHODIMP get_Radius(double *v) { return get_value(DISPID_RADIUS, v); }
+    STDMETHODIMP Reset(void) {
+        reset_board();
+        return S_OK;
+    }
+
+    // IProvideClassInfo2: hosts that expose a control to automation ask for
+    // the coclass type info (FindConnectionPoint / OLEFormat.Object use it).
+    ITypeInfo *class_info() {
+        if (m_classInfo) return m_classInfo;
+        ITypeLib *lib = NULL;
+        HRESULT hr = LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT, &lib);
+        if (FAILED(hr) || !lib) {
+            char path[MAX_PATH];
+            if (GetModuleFileNameA(g_hinst, path, MAX_PATH)) {
+                wchar_t wpath[MAX_PATH];
+                MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
+                LoadTypeLib(wpath, &lib);
+            }
+        }
+        if (lib) {
+            lib->GetTypeInfoOfGuid(CLSID_GeoBoard, &m_classInfo);
+            lib->Release();
+        }
+        return m_classInfo;
+    }
+    STDMETHODIMP GetClassInfo(ITypeInfo **info) {
+        note("GetClassInfo");
+        if (!info) return E_POINTER;
+        *info = NULL;
+        ITypeInfo *ti = class_info();
+        if (!ti) return E_FAIL;
+        *info = ti;
+        ti->AddRef();
+        return S_OK;
+    }
+    STDMETHODIMP GetGUID(DWORD kind, GUID *guid) {
+        if (!guid) return E_POINTER;
+        if (kind != GUIDKIND_DEFAULT_SOURCE_DISP_IID) return E_INVALIDARG;
+        *guid = IID_IGeoBoardEvents;
+        return S_OK;
+    }
+
+    // IConnectionPointContainer: one connection point, IGeoBoardEvents.
+    STDMETHODIMP EnumConnectionPoints(IEnumConnectionPoints **points);
+    STDMETHODIMP FindConnectionPoint(REFIID riid, IConnectionPoint **point);
+    void fire_change(const char *what);
 
     // IOleWindow (through both in-place interfaces)
     STDMETHODIMP GetWindow(HWND *wnd) {
@@ -614,12 +852,7 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP EnumDAdvise(IEnumSTATDATA **out) { if (out) *out = NULL; return E_NOTIMPL; }
 
   public:
-    ~GeoCtl() {
-        InPlaceDeactivate();
-        if (m_site) { m_site->Release(); m_site = NULL; }
-        if (m_advise) m_advise->Release();
-        InterlockedDecrement(&g_objects);
-    }
+    ~GeoCtl();
 
     HRESULT ActivateInPlace() {
         note("ActivateInPlace");
@@ -693,7 +926,10 @@ class GeoCtl : public IOleObject,
         }
         m_drag = -1;
         if (GetCapture() == m_hwnd) ReleaseCapture();
-        if (notify) notify_view_change();
+        if (notify) {
+            notify_view_change();
+            fire_change("drag");
+        }
     }
 
     void RenderToDC(HDC target, const RECT *rc) {
@@ -724,7 +960,144 @@ class GeoCtl : public IOleObject,
     Board m_board;
     int m_drag = -1;
     IAdviseSink *m_advise = NULL;
+    ITypeInfo *m_typeInfo;
+    ITypeInfo *m_classInfo = NULL;
+    CtlEventPoint *m_evtPoint = NULL;
 };
+
+// One connection point for IGeoBoardEvents. The sink is the host's IDispatch
+// (a VBA WithEvents variable or a container that asked for the events).
+class CtlEventPoint : public IConnectionPoint {
+  public:
+    explicit CtlEventPoint(GeoCtl *owner) : m_ref(1), m_owner(owner), m_sink(NULL), m_cookie(0) {}
+    ~CtlEventPoint() {
+        if (m_sink) { m_sink->Release(); m_sink = NULL; }
+    }
+    // Called from ~GeoCtl: the control is going away, the host may still hold
+    // this object. Drop the sink (it must not be called any more) and the
+    // back pointer; the object itself stays alive for whoever still has it.
+    void DetachOwner() {
+        if (m_sink) { m_sink->Release(); m_sink = NULL; }
+        m_cookie = 0;
+        m_owner = NULL;
+    }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IConnectionPoint)) {
+            *ppv = static_cast<IConnectionPoint *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&m_ref);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP GetConnectionInterface(IID *iid) {
+        if (!iid) return E_POINTER;
+        *iid = IID_IGeoBoardEvents;
+        return S_OK;
+    }
+    STDMETHODIMP GetConnectionPointContainer(IConnectionPointContainer **container) {
+        if (!container) return E_POINTER;
+        *container = NULL;
+        if (!m_owner) return E_FAIL;
+        return m_owner->QueryInterface(IID_IConnectionPointContainer, (void **)container);
+    }
+    STDMETHODIMP Advise(IUnknown *sink, DWORD *cookie) {
+        if (!cookie) return E_POINTER;
+        if (!sink) return E_POINTER;
+        if (m_sink) return CONNECT_E_ADVISELIMIT;
+        IDispatch *d = NULL;
+        if (FAILED(sink->QueryInterface(IID_IDispatch, (void **)&d)) || !d) return CONNECT_E_CANNOTCONNECT;
+        m_sink = d;  // keeps the AddRef from QueryInterface
+        m_cookie = 1;
+        *cookie = m_cookie;
+        return S_OK;
+    }
+    STDMETHODIMP Unadvise(DWORD cookie) {
+        if (!m_sink || cookie != m_cookie) return CONNECT_E_NOCONNECTION;
+        m_sink->Release();
+        m_sink = NULL;
+        m_cookie = 0;
+        return S_OK;
+    }
+    STDMETHODIMP EnumConnections(IEnumConnections **enumerator) {
+        if (!enumerator) return E_POINTER;
+        *enumerator = NULL;
+        return E_NOTIMPL;
+    }
+    // Raise Change(what) on the connected sink. Safe with no sink. The sink is
+    // held for the whole call: its Invoke may Unadvise, or the control may even
+    // be released while the event is running.
+    void fire(const char *what) {
+        IDispatch *sink = m_sink;
+        if (!sink) return;
+        sink->AddRef();
+        wchar_t wbuf[32];
+        MultiByteToWideChar(CP_ACP, 0, what, -1, wbuf, 32);
+        BSTR arg = SysAllocString(wbuf);
+        if (arg) {
+            VARIANT v;
+            VariantInit(&v);
+            v.vt = VT_BSTR;
+            v.bstrVal = arg;
+            DISPPARAMS dp = { &v, NULL, 1, 0 };
+            sink->Invoke(1, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &dp, NULL, NULL, NULL);
+            VariantClear(&v);
+        }
+        sink->Release();
+    }
+
+  private:
+    LONG m_ref;
+    GeoCtl *m_owner;
+    IDispatch *m_sink;
+    DWORD m_cookie;
+};
+
+GeoCtl::~GeoCtl() {
+    InPlaceDeactivate();
+    if (m_site) { m_site->Release(); m_site = NULL; }
+    if (m_advise) m_advise->Release();
+    if (m_typeInfo) m_typeInfo->Release();
+    if (m_classInfo) m_classInfo->Release();
+    // A host may still hold the connection point. Detach it (drops the sink
+    // and the back pointer) and release our reference instead of deleting it
+    // out from under that caller.
+    if (m_evtPoint) {
+        m_evtPoint->DetachOwner();
+        m_evtPoint->Release();
+        m_evtPoint = NULL;
+    }
+    InterlockedDecrement(&g_objects);
+}
+
+STDMETHODIMP GeoCtl::FindConnectionPoint(REFIID riid, IConnectionPoint **point) {
+    if (!point) return E_POINTER;
+    *point = NULL;
+    if (!IsEqualIID(riid, IID_IGeoBoardEvents)) return CONNECT_E_NOCONNECTION;
+    if (!m_evtPoint) m_evtPoint = new (std::nothrow) CtlEventPoint(this);
+    if (!m_evtPoint) return E_OUTOFMEMORY;
+    *point = m_evtPoint;
+    m_evtPoint->AddRef();
+    return S_OK;
+}
+
+STDMETHODIMP GeoCtl::EnumConnectionPoints(IEnumConnectionPoints **points) {
+    if (!points) return E_POINTER;
+    *points = NULL;
+    return E_NOTIMPL;
+}
+
+void GeoCtl::fire_change(const char *what) {
+    if (m_evtPoint) m_evtPoint->fire(what);
+}
 
 static Pt *free_points(Board &b, Pt *pts) {
     pts[0] = b.A; pts[1] = b.B; pts[2] = b.C; pts[3] = b.D;
@@ -888,11 +1261,21 @@ static void ensure_window_class() {
 // Tracing is off in normal builds; define GEOCTL_TRACE to write the call log
 // to %TEMP%\GeoBoard-ctl.log (used to diagnose Office's activation sequence).
 #ifdef GEOCTL_TRACE
+// Where the trace goes: $GEOCTL_LOG if set (a full file path), else
+// %TEMP%\GeoBoard-ctl.log. The variable exists because some sandboxed
+// processes can write to the current directory but not to %TEMP%.
+static void trace_path(char *path) {
+    DWORD n = GetEnvironmentVariableA("GEOCTL_LOG", path, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) return;
+    n = GetTempPathA(MAX_PATH, path);
+    if (n == 0 || n + 16 >= MAX_PATH) { path[0] = 0; return; }
+    lstrcatA(path, "GeoBoard-ctl.log");
+}
+
 static void note(const char *what) {
     char path[MAX_PATH];
-    DWORD n = GetTempPathA(MAX_PATH, path);
-    if (n == 0 || n + 16 >= MAX_PATH) return;
-    lstrcatA(path, "GeoBoard-ctl.log");
+    trace_path(path);
+    if (!path[0]) return;
     FILE *f = fopen(path, "a");
     if (!f) return;
     fprintf(f, "%lu %s\n", GetCurrentProcessId(), what);
@@ -984,12 +1367,38 @@ STDAPI DllRegisterServer() {
     sprintf(sub, "%s\\CLSID", path);
     set_key(HKEY_CURRENT_USER, sub, NULL, clsid);
     // Register the type library so LoadTypeLib / the Object Browser can find it.
-    sprintf(path, "Software\\Classes\\TypeLib\\%s\\1.0", kLibID);
-    set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard Type Library");
-    sprintf(sub, "%s\\0\\win64", path);
-    set_key(HKEY_CURRENT_USER, sub, NULL, dll);
-    sprintf(sub, "%s\\0\\win32", path);
-    set_key(HKEY_CURRENT_USER, sub, NULL, dll);
+    // It has to be usable through the registry lookup a host performs
+    // (LoadRegTypeLib with its own locale), not just by loading the DLL:
+    // RegisterTypeLibForUser only writes the locale-neutral (0) key, and a
+    // machine-wide entry under another locale (typically 409, written by an
+    // earlier installer) then wins for the locale a host actually asks for.
+    // A host that gets that other type library back sees a coclass whose GUID
+    // is not the registered CLSID and fails with TYPE_E_ELEMENTNOTFOUND.
+    {
+        wchar_t wpath[MAX_PATH];
+        MultiByteToWideChar(CP_ACP, 0, dll, -1, wpath, MAX_PATH);
+        ITypeLib *lib = NULL;
+        if (SUCCEEDED(LoadTypeLibEx(wpath, REGKIND_NONE, &lib)) && lib) {
+            RegisterTypeLibForUser(lib, wpath, NULL);
+            lib->Release();
+        }
+        sprintf(path, "Software\\Classes\\TypeLib\\%s\\1.0", kLibID);
+        set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard Type Library");
+        // 0 is locale-neutral, 409 is the neutral English locale used by most
+        // type libraries (and by the stale machine-wide entry on this kind of
+        // install), then this user's and this machine's own locales.
+        char locales[4][8];
+        lstrcpyA(locales[0], "0");
+        lstrcpyA(locales[1], "409");
+        sprintf(locales[2], "%x", (unsigned)GetUserDefaultLCID());
+        sprintf(locales[3], "%x", (unsigned)GetSystemDefaultLCID());
+        for (int i = 0; i < 4; ++i) {
+            sprintf(sub, "%s\\%s\\win64", path, locales[i]);
+            set_key(HKEY_CURRENT_USER, sub, NULL, dll);
+            sprintf(sub, "%s\\%s\\win32", path, locales[i]);
+            set_key(HKEY_CURRENT_USER, sub, NULL, dll);
+        }
+    }
     return S_OK;
 }
 
@@ -1007,5 +1416,12 @@ STDAPI DllUnregisterServer() {
     RegDeleteTreeA(HKEY_CURRENT_USER, path);
     sprintf(path, "Software\\Classes\\TypeLib\\%s", kLibID);
     RegDeleteTreeA(HKEY_CURRENT_USER, path);
+    UnRegisterTypeLibForUser(LIBID_GeoBoardLib, 1, 0, LOCALE_NEUTRAL, SYS_WIN64);
+    UnRegisterTypeLibForUser(LIBID_GeoBoardLib, 1, 0, LOCALE_NEUTRAL, SYS_WIN32);
     return S_OK;
 }
+
+
+
+
+

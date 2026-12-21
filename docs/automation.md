@@ -1,0 +1,103 @@
+# Scripting the control
+
+The control exposes one dual (vtable + `IDispatch`) interface, `IGeoBoard`,
+and one event source, `IGeoBoardEvents`. Both are described in
+`src/geo_ctl.idl`; the type library carries them under the LIBID
+`{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}`.
+
+## Properties
+
+All coordinates are in the board's world units (the same units the view in
+`make_view` uses, y pointing up). The four free points are read/write; the
+values derived from them are read-only.
+
+| Name | DISPID | Type | Access | Meaning |
+|---|---|---|---|---|
+| `A_X`, `A_Y` | 1, 2 | double | get/put | free point A |
+| `B_X`, `B_Y` | 3, 4 | double | get/put | free point B |
+| `C_X`, `C_Y` | 5, 6 | double | get/put | free point C |
+| `D_X`, `D_Y` | 7, 8 | double | get/put | free point D |
+| `E_X`, `E_Y` | 9, 10 | double | get | intersection E of line CD and the circle |
+| `Radius` | 11 | double | get | radius of the circle, \|AB\|
+| `Reset` | 100 | method | call | restore the starting construction |
+
+Writing a coordinate moves that point and updates everything derived from it.
+A write or `Reset` that changes something raises the event below and marks the
+control dirty (the slide is told to save the new state just like after a drag).
+
+A write is refused (`E_INVALIDARG` through the interface, `DISP_E_BADPARAMCOUNT`
+through `IDispatch`) when the value is not finite; `NaN` never reaches the
+board. Reading `E_X`/`E_Y` when line CD misses the circle gives `NaN`, the same
+way the drawing omits E in that case.
+
+The event has one sink at a time: a second `Advise` answers
+`CONNECT_E_ADVISELIMIT`, and `Unadvise` must be called with the cookie returned
+by `Advise`. If the control is destroyed while a sink is advised, the
+connection point is detached (the sink is released and is not called again)
+rather than deleted under the caller that still holds it.
+
+## Events
+
+`IGeoBoardEvents` is a dispatch interface with a single event:
+
+```
+[id(1)] void Change([in] BSTR what);
+```
+
+`what` is one of:
+
+- `"point"` — a coordinate was set from automation,
+- `"reset"` — `Reset` was called,
+- `"drag"` — a drag in a slide show ended.
+
+The event source is reachable through `IConnectionPointContainer`; the
+connection point's IID is `{A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` and the
+coclass declares it `[default, source]`, so containers that use the coclass
+type information find it without asking.
+
+## From a script host
+
+`CreateObject`/`New-Object -ComObject` with the ProgID, or `CreateInstance`
+with the CLSID:
+
+```powershell
+$t = [Type]::GetTypeFromCLSID([Guid]"{A3F5B2C1-7D4E-4A9B-9C2D-6E1F0B3A5C7D}")
+$b = [Activator]::CreateInstance($t)
+$b.A_X            # -1.6
+$b.B_X = 2.5      # moves B, raises Change("point")
+$b.E_X; $b.Radius # derived values follow
+$b.Reset()        # raises Change("reset")
+```
+
+In VBA the same interface is available from the type library (Tools >
+References > GeoBoard Type Library) as `GeoBoard.IGeoBoard`, and the event as
+`GeoBoard.IGeoBoardEvents` for a `WithEvents` variable.
+
+## What PowerPoint will not hand you
+
+`Slide.Shapes("GeoBoard1").OLEFormat.Object` in PowerPoint does **not** return
+the control's own dispatch: it returns a shell object whose type information
+has only `IDispatch`'s four methods plus `Visible`, `Left`, `Top`, `Height`,
+`Width`, `ZOrderPosition`, `Name` and `AltHTML` — the same set for any ActiveX
+control (checked with a type-information dump of the returned object, and with
+the same result for a Microsoft Forms control). Setting a custom property
+through that shell fails with error 438 ("object does not support this
+property or method"), while the very same property works through the control's
+CLSID as shown above. That wrapper is PowerPoint's, not the control's; the
+control's `IDispatch` is verified by `tools/selftest.cpp`, which goes through
+`GetIDsOfNames`/`Invoke` directly.
+
+## The self test
+
+`tools/selftest.cpp` checks the whole surface without PowerPoint: direct
+vtable calls, `IDispatch` name lookup and invoke, the refused `NaN` write, and
+the connection point (advise, a refused second sink, `Change("point")` and
+`Change("reset")` to an advised sink, unadvise). It prints one line per check
+(21 checks) and exits non-zero if any failed.
+
+```
+cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib
+selftest.exe
+```
+
+It prints one line per check and exits non-zero if any failed.

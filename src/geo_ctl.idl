@@ -12,12 +12,48 @@ library GeoBoardLib
 
     [
         uuid(A3F5B2C3-7D4E-4A9B-9C2D-6E1F0B3A5C7D),
-        helpstring("GeoBoard")
+        dual,
+        oleautomation,
+        helpstring("The points and derived values of the GeoBoard construction")
     ]
-    dispinterface IGeoBoard
+    interface IGeoBoard : IDispatch
+    {
+        // The four free points, in world units, read/write.
+        [propget, id(1), helpstring("x of point A")] HRESULT A_X([out, retval] double *value);
+        [propput, id(1)] HRESULT A_X([in] double value);
+        [propget, id(2), helpstring("y of point A")] HRESULT A_Y([out, retval] double *value);
+        [propput, id(2)] HRESULT A_Y([in] double value);
+        [propget, id(3), helpstring("x of point B")] HRESULT B_X([out, retval] double *value);
+        [propput, id(3)] HRESULT B_X([in] double value);
+        [propget, id(4), helpstring("y of point B")] HRESULT B_Y([out, retval] double *value);
+        [propput, id(4)] HRESULT B_Y([in] double value);
+        [propget, id(5), helpstring("x of point C")] HRESULT C_X([out, retval] double *value);
+        [propput, id(5)] HRESULT C_X([in] double value);
+        [propget, id(6), helpstring("y of point C")] HRESULT C_Y([out, retval] double *value);
+        [propput, id(6)] HRESULT C_Y([in] double value);
+        [propget, id(7), helpstring("x of point D")] HRESULT D_X([out, retval] double *value);
+        [propput, id(7)] HRESULT D_X([in] double value);
+        [propget, id(8), helpstring("y of point D")] HRESULT D_Y([out, retval] double *value);
+        [propput, id(8)] HRESULT D_Y([in] double value);
+        // Derived values, read-only.
+        [propget, id(9), helpstring("x of the intersection E")] HRESULT E_X([out, retval] double *value);
+        [propget, id(10), helpstring("y of the intersection E")] HRESULT E_Y([out, retval] double *value);
+        [propget, id(11), helpstring("radius of the circle")] HRESULT Radius([out, retval] double *value);
+        [id(100), helpstring("Restore the starting construction")] HRESULT Reset(void);
+    };
+
+    [
+        uuid(A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D),
+        helpstring("Events raised by the GeoBoard control")
+    ]
+    dispinterface IGeoBoardEvents
     {
         properties:
         methods:
+        // Raised after the construction changed: a drag ended, a coordinate
+        // was set from automation, or Reset was called. what is one of
+        // "drag", "point", "reset".
+        [id(1), helpstring("the construction changed")] void Change([in] BSTR what);
     };
 
     [
@@ -26,6 +62,7 @@ library GeoBoardLib
     ]
     coclass GeoBoard
     {
-        [default] dispinterface IGeoBoard;
+        [default] interface IGeoBoard;
+        [default, source] dispinterface IGeoBoardEvents;
     };
 };
