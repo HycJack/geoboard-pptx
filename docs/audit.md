@@ -6,7 +6,29 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-75, newest first).
+the file (findings 20-76, newest first).
+
+## Fixed (point bound round)
+
+### 76. A drag or an arrow key could move a point past the coordinate bound
+
+Coordinates are held to ±1e6 by every property put (`coord_usable`), and `Load`
+ignores a points stream with a coordinate outside it. The two paths the user
+drives did not hold to it: with the view at zoom 0.25 and its centre at 1e6,
+dragging A to the right edge of the control set `A_X = 1000027.8`, and the
+right-arrow key from `A_X = 1e6` set `1000000.1`. The control saved such a
+point, and the next `Load` refused the whole stream, so the deck reopened with
+the *default* construction (-1.6 etc.) — measured: after save and load,
+`A_X` was -1.6 instead of the dragged value.
+
+- Fix: `clamped_coord` holds the coordinate a drag and an arrow-key nudge
+  produce to ±1e6 (after snapping). A move that is already at the bound and
+  cannot go further is no change at all (no undo step, no `Change`).
+- Checked: `tools\selftest.cpp` (265 → 268 checks, 0 failed) — a drag from
+  999999.5 to the right edge lands on 1e6 with A_Y unchanged, that point saves
+  and loads back as 1e6, and the right-arrow key at 1e6 leaves `A_X` at 1e6.
+  Against the 0.46.0 DLL all three fail (`268 checks, 3 failed`). Smoke
+  re-run: twenty-one checks `True`.
 
 ## Fixed (view bound round)
 

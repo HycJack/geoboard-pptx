@@ -141,7 +141,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.46.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.47.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -219,7 +219,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 265 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 268 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`),
@@ -246,7 +246,9 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   site's `OnUIActivate`/`OnUIDeactivate` are balanced; and the view-centre
   bound (`ViewCenterX` 1e7 refused, a pan from 999990 still moves the view, a
   pan, middle drag or wheel zoom that would pass 1e6 stops at the bound and
-  the view there saves and loads back, finding 75, a
+  the view there saves and loads back, finding 75, and a drag or arrow-key
+  nudge that would pass 1e6 stops at the coordinate bound and saves/loads
+  there too, finding 76, a
   view stream past the bound loads the default view); and `FitView` (the view
   it centres on and the zoom it picks, all five points inside the box, a
   second call a no-op, one undo step, a degenerate construction kept finite)

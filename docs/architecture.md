@@ -241,7 +241,11 @@ control dirty and tells the client through `IAdviseSink::OnViewChange` and
 `IOleClientSite::SaveObject`, so the slide keeps the new state. With a grid
 on (`m_snap > 0`) the dragged point is rounded to the nearest grid line on
 every mouse move (`snap_coord`: `floor(v/step + 0.5) * step`), so the
-selection marker never shows a half-grid position.
+selection marker never shows a half-grid position. The result is held to
+±1e6 by `clamped_coord` (finding 76); so is the result of an arrow-key nudge,
+so a point the user moves can never exceed what `Load` accepts (a coordinate
+past the bound used to be saved and then refused on load, which dropped the
+whole construction back to the default).
 
 A click (or `WM_KEYDOWN` with Tab and Shift-Tab) selects a point into `m_sel`;
 `draw_board` rings the selection in the window only (the EMF passes `-1`).

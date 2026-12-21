@@ -2419,6 +2419,65 @@ int main(void) {
                 check(approx(px, 1e6) && approx(pz, 1.2),
                       "a wheel zoom about the edge of a view centred at the bound keeps the centre at the bound");
             }
+            // A drag or an arrow-key nudge moves a free point the way a
+            // property put does, and to the same bound (finding 76): a
+            // coordinate past 1e6 is saved in the deck and then refused by
+            // Load, which drops the whole construction back to the default one.
+            {
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                while (board->Undo() == S_OK) {}
+                RECT r7 = { 10, 20, 310, 220 };
+                ipo->SetObjectRects(&r7, &r7);
+                double zoom0 = 0.25, cw = 300, ch = 200;
+                double halfw = 11.6 / (2 * zoom0), halfh = 8.6 / (2 * zoom0);
+                double s = ((cw * zoom0 / 11.6 < ch * zoom0 / 8.6)
+                                ? cw * zoom0 / 11.6 : ch * zoom0 / 8.6) * 0.92;
+                double x0 = 1e6 - halfw, y1 = -0.9 + halfh;
+                double offx = (cw - 2 * halfw * s) / 2, offy = (ch - 2 * halfh * s) / 2;
+                bool okb = SUCCEEDED(board->put_Zoom(zoom0)) &&
+                           SUCCEEDED(board->put_ViewCenterX(1e6)) &&
+                           SUCCEEDED(board->put_ViewCenterY(-0.9)) &&
+                           SUCCEEDED(board->put_A_X(999999.5)) &&
+                           SUCCEEDED(board->put_A_Y(-0.9));
+                int axp = (int)((999999.5 - x0) * s + offx + 0.5);
+                int ayp = (int)((y1 - (-0.9)) * s + offy + 0.5);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(axp, ayp));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(299, ayp));
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(299, ayp));
+                double dax = 0, day = 0;
+                board->get_A_X(&dax);
+                board->get_A_Y(&day);
+                check(okb && approx(dax, 1e6) && approx(day, -0.9),
+                      "a drag past the coordinate bound stops at it (finding 76)");
+                IPersistStorage *psx = NULL;
+                IStorage *stgx = scratch_storage();
+                bool okx = stgx && SUCCEEDED(board->QueryInterface(IID_IPersistStorage, (void **)&psx)) && psx;
+                if (okx) {
+                    okx = SUCCEEDED(psx->Save(stgx, TRUE));
+                    board->Reset();
+                    double midx = 0;
+                    board->get_A_X(&midx);
+                    HRESULT hlx = okx ? psx->Load(stgx) : E_FAIL;
+                    double lax = 0, lay = 0;
+                    okx = SUCCEEDED(hlx) && approx(midx, -1.6) &&
+                          SUCCEEDED(board->get_A_X(&lax)) && approx(lax, 1e6) &&
+                          SUCCEEDED(board->get_A_Y(&lay)) && approx(lay, -0.9);
+                }
+                check(okx, "a point dragged to the bound saves and loads back (finding 76)");
+                if (psx) psx->Release();
+                if (stgx) stgx->Release();
+                // and an arrow key at the bound does not nudge the point past it
+                int axc = (int)((1e6 - x0) * s + offx + 0.5);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(axc, ayp));
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(axc, ayp));
+                SendMessageA(wnd2, WM_KEYDOWN, VK_RIGHT, 0);
+                double nax = 0;
+                board->get_A_X(&nax);
+                check(approx(nax, 1e6),
+                      "an arrow key at the coordinate bound does not nudge a point past it (finding 76)");
+            }
             board->Reset();
             board->ResetView();
             { RECT r3 = { 10, 20, 310, 220 }; ipo->SetObjectRects(&r3, &r3); }

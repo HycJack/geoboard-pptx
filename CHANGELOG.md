@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.47.0 — 2026-12-22
+
+- A drag or an arrow-key nudge now stops a free point at the ±1e6 coordinate
+  bound a property put and `Load` hold to (finding 76). Before, the point could
+  be dragged past it, saved, and then refused on load, so the deck reopened
+  with the default construction.
+- `tools\selftest.cpp` 265 → 268 checks, 0 failed (three fail against the
+  0.46.0 DLL: `268 checks, 3 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.46.0 — 2026-12-22
 
 - A pan (`Ctrl`+arrows or a middle-button drag) or a wheel zoom about the

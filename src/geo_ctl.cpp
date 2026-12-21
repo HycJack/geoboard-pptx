@@ -124,6 +124,14 @@ static double clamped_center(double v) {
     if (v < -kCoordMax) return -kCoordMax;
     return v;
 }
+// A coordinate a drag or an arrow key moves a point to is held to the same
+// bound (finding 76): a point past it is saved in the deck and then refused by
+// Load, which drops the whole construction back to the default one.
+static double clamped_coord(double v) {
+    if (v > kCoordMax) return kCoordMax;
+    if (v < -kCoordMax) return -kCoordMax;
+    return v;
+}
 
 // Undo: the previous construction, view and grid step. The stack lives in the
 // control (not in the slide), so it survives a save but not a reload.
@@ -1078,8 +1086,8 @@ class GeoCtl : public IOleObject,
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
         if (m_sel < 0 || m_sel > 3) return false;
         Pt next;
-        next.x = snap_coord(p[m_sel]->x + dx, m_snap);
-        next.y = snap_coord(p[m_sel]->y + dy, m_snap);
+        next.x = clamped_coord(snap_coord(p[m_sel]->x + dx, m_snap));
+        next.y = clamped_coord(snap_coord(p[m_sel]->y + dy, m_snap));
         // With a grid on, a point already on a grid line can move by a grid
         // step to itself (a point off the line is snapped first). The key was
         // used (it must not turn the slide), but nothing changed: no undo step
@@ -2533,8 +2541,8 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         View v = make_view(cw, ch, m_view);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
         Pt p = view_to_world(v, x, y);
-        p.x = snap_coord(p.x, m_snap);
-        p.y = snap_coord(p.y, m_snap);
+        p.x = clamped_coord(snap_coord(p.x, m_snap));
+        p.y = clamped_coord(snap_coord(p.y, m_snap));
         // A move that snaps to the spot the point is already on changes
         // nothing, so it must not cost an undo step: the snapshot is taken
         // when the point really leaves its old place, not on the first move.
