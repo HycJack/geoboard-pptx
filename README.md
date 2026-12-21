@@ -11,6 +11,9 @@ It is the PowerPoint counterpart of the geometry board prototype in
 of the CUI UI library: a single C++ file, hand-written COM, GDI drawing, no
 dependencies beyond the Windows SDK.
 
+![The control in a slide show: the circle at A through B, the line through C
+and D, and their intersection E](docs/screenshot.png)
+
 ## Quick start
 
 ```bat
@@ -24,12 +27,18 @@ its first slide. Open it, press **F5**, and drag A, B, C or D.
 
 `powershell -ExecutionPolicy Bypass -File scripts\smoke-test.ps1` does the
 same automatically, runs the show, posts mouse messages to the control to drag
-B from (1.2, 1.4) to (3.0, 0.0), saves the deck, and reports the saved file.
-Some machines' group policy blocks running local `.ps1` files even with
+B from (1.2, 1.4) to (3.0, 0.0), clicks A and nudges it with the arrow keys,
+zooms with `+`, resets with `R`, saves the deck after each step and checks the
+saved storages for the values that should have been persisted. Some machines'
+group policy blocks running local `.ps1` files even with
 `-ExecutionPolicy Bypass`; in that case run the same commands from the
 PowerShell console or through `-EncodedCommand`. Build with
 `set GEOCTL_TRACE=1` before `build.cmd` to record the control's COM calls in
 `%TEMP%\GeoBoard-ctl.log` (a normal build is silent).
+
+`scripts\screenshot.ps1` runs the control in a slide show and captures its
+window to `docs\screenshot.png` with `PrintWindow` (the picture at the top of
+this file).
 
 ## Only in a slide show
 
@@ -79,6 +88,8 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 | `src/geo_ctl.rc`, `src/geo_ctl.def` | Typelib and version resources; the COM exports |
 | `build.cmd`, `register.cmd` | Build and register for the current user |
 | `scripts/insert-slide.ps1` | Create a one-slide `.pptx` holding the control |
+| `scripts/smoke-test.ps1` | End-to-end check in a slide show: drag, arrows, zoom, reset, and the saved storage |
+| `scripts/screenshot.ps1` | Capture the control in a slide show to `docs/screenshot.png` |
 | `tools/selftest.cpp` | Checks the scripting surface and the event source without PowerPoint |
 | `docs/architecture.md` | The COM contract Office actually uses, and the code layout |
 | `docs/automation.md` | Properties, the `Change` event, and what PowerPoint's wrapper hides |

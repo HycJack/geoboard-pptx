@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-21
+
+- `docs/screenshot.png`: the control as it appears in a slide show, captured
+  with `PrintWindow` by the new `scripts/screenshot.ps1`; shown at the top of
+  the README.
+- README: the tools table lists the smoke test and the screenshot script.
+
 ## 0.5.0 — 2026-12-21
 
 - Keyboard view and reset: `+`/`-` zoom about the centre, `0` resets the
