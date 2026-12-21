@@ -767,6 +767,33 @@ int main(void) {
         DISPID bad = 0;
         check(FAILED(disp->GetIDsOfNames(IID_NULL, &bogus, 1, LOCALE_USER_DEFAULT, &bad)), "GetIDsOfNames(NoSuchProperty) fails");
 
+        // The arguments of GetIDsOfNames are checked the way the IDispatch
+        // contract lists them (finding 77): a count of zero and a null name in
+        // the array are invalid arguments (E_INVALIDARG), not "null pointer"
+        // and certainly not E_OUTOFMEMORY, the answer the caller reads as "the
+        // machine ran out of memory" when it passed a bad name. The id array is
+        // not written when the call is refused.
+        {
+            LPOLESTR okname = (LPOLESTR)L"Zoom";
+            DISPID untouched = 4242;
+            HRESULT h0 = disp->GetIDsOfNames(IID_NULL, &okname, 0, LOCALE_USER_DEFAULT, &untouched);
+            check(h0 == E_INVALIDARG && untouched == 4242,
+                  "GetIDsOfNames with a count of zero answers E_INVALIDARG and writes no id (finding 77)");
+            LPOLESTR nullname[1] = { NULL };
+            DISPID afterNull = 4242;
+            HRESULT hn = disp->GetIDsOfNames(IID_NULL, nullname, 1, LOCALE_USER_DEFAULT, &afterNull);
+            check(hn == E_INVALIDARG && afterNull == 4242,
+                  "GetIDsOfNames with a null name answers E_INVALIDARG, not E_OUTOFMEMORY (finding 77)");
+            HRESULT hp = disp->GetIDsOfNames(IID_NULL, NULL, 1, LOCALE_USER_DEFAULT, &afterNull);
+            DISPID afterEmpty = 4242;
+            check(hp == E_POINTER && afterNull == 4242,
+                  "GetIDsOfNames with a null name array still answers E_POINTER (finding 77)");
+            LPOLESTR emptyname[1] = { (LPOLESTR)L"" };
+            HRESULT he = disp->GetIDsOfNames(IID_NULL, emptyname, 1, LOCALE_USER_DEFAULT, &afterEmpty);
+            check(he == DISP_E_UNKNOWNNAME,
+                  "GetIDsOfNames with an empty name answers DISP_E_UNKNOWNNAME (finding 77)");
+        }
+
         // The view through IDispatch: name, put, get, ResetView.
         LPOLESTR zname = (LPOLESTR)L"Zoom";
         DISPID zid = 0;

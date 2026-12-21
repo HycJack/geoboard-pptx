@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.48.0 — 2026-12-22
+
+- `GetIDsOfNames` now checks its arguments against the `IDispatch` contract
+  (finding 77): a count of zero and a null name in the array answer
+  `E_INVALIDARG` (they were `E_POINTER` and `E_OUTOFMEMORY`), and the id array
+  is left alone when the call is refused. A null array pointer is still
+  `E_POINTER`; names remain case-insensitive.
+- `tools\selftest.cpp` 268 → 272 checks, 0 failed (three fail against the
+  0.47.0 DLL: `272 checks, 3 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.47.0 — 2026-12-22
 
 - A drag or an arrow-key nudge now stops a free point at the ±1e6 coordinate

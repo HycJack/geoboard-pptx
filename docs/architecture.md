@@ -144,6 +144,11 @@ answer `DISP_E_MEMBERNOTFOUND`.
 `GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through`LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to
 `LoadTypeLib` on the DLL itself, and answer with the `IGeoBoard` or the coclass
 type info (`IProvideClassInfo2::GetClassInfo`, `GetGUID` → event IID).
+`GetIDsOfNames` checks its own arguments before delegating to
+`DispGetIDsOfNames` (finding 77): a null name array or id array is `E_POINTER`,
+a count of zero or a null element of the name array is `E_INVALIDARG` with
+nothing written, and the lookup itself (which is what makes the names
+case-insensitive) still comes from the type library.
 
 The event source is a small `IConnectionPoint` implementation holding one
 `IDispatch*` sink. `Advise` asks the sink for `IDispatch` and answers

@@ -6,7 +6,39 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-76, newest first).
+the file (findings 20-77, newest first).
+
+## Fixed (IDispatch name lookup round)
+
+### 77. `GetIDsOfNames` answered `E_OUTOFMEMORY` for a null name and `E_POINTER` for a count of zero
+
+`GetIDsOfNames` guarded its arguments with `if (!names || !ids || count == 0)
+return E_POINTER;` and then handed the rest to `DispGetIDsOfNames`. Measured on
+the 0.48.0 build before the fix, through `IDispatch`:
+
+| call | answered | should be |
+|---|---|---|
+| `count = 0` | `E_POINTER` (0x80004003) | `E_INVALIDARG` |
+| `names[0] = NULL` | `E_OUTOFMEMORY` (0x8007000e) | `E_INVALIDARG` |
+| `names = NULL` | `E_POINTER` | `E_POINTER` (unchanged) |
+| `names[0] = L""` | `DISP_E_UNKNOWNNAME` | `DISP_E_UNKNOWNNAME` (unchanged) |
+
+A null name in the array reached `DispGetIDsOfNames`, which turns the access
+violation into `E_OUTOFMEMORY` — the caller is told the machine ran out of
+memory when all it did was pass a bad name — and it also wrote `-1` into the id
+array, so a caller that had a valid id there lost it. A count of zero is not a
+null pointer either; the documented answer for an invalid argument is
+`E_INVALIDARG`.
+
+- Fix: the array pointers are checked first (`E_POINTER`), then a zero count and
+  a null name are `E_INVALIDARG` before anything is looked up or written.
+- Checked: `tools\selftest.cpp` (268 → 272 checks, 0 failed) — a zero count is
+  `E_INVALIDARG` and writes no id, a null name is `E_INVALIDARG` with the id
+  left at 4242, a null array is still `E_POINTER`, an empty name is still
+  `DISP_E_UNKNOWNNAME`. Against the 0.47.0 DLL three of the four fail
+  (`272 checks, 3 failed`). Smoke re-run: twenty-one checks `True`.
+- Names stay case-insensitive (`zoom` and `ZOOM` both answer 14), as the
+  `ITypeInfo` lookup the control delegates to makes them.
 
 ## Fixed (point bound round)
 

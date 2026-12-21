@@ -1260,7 +1260,16 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) {
         note("GetIDsOfNames");
-        if (!names || !ids || count == 0) return E_POINTER;
+        // The arguments are checked against the IDispatch contract (finding
+        // 77). A count of zero and a null name in the array are invalid
+        // arguments: E_INVALIDARG and nothing written, instead of E_POINTER
+        // for the zero count and E_OUTOFMEMORY — "the machine is out of
+        // memory" — for a null name, which is what DispGetIDsOfNames answered.
+        // A null array pointer is still E_POINTER.
+        if (!names || !ids) return E_POINTER;
+        if (count == 0) return E_INVALIDARG;
+        for (UINT i = 0; i < count; i++)
+            if (!names[i]) return E_INVALIDARG;
         ITypeInfo *ti = type_info();
         if (!ti) return E_FAIL;
         return DispGetIDsOfNames(ti, names, count, ids);
