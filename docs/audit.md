@@ -6,7 +6,44 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-68, newest first).
+the file (findings 20-69, newest first).
+
+## Fixed (metafile picture round)
+
+### 69. GetData(CF_METAFILEPICT) wrote the WMF bits at a GMEM_MOVEABLE handle and corrupted the heap
+
+The second format the control serves — `CF_METAFILEPICT`, what a classic
+container asks for — converted the EMF with `GetWinMetaFileBits` into a
+buffer from `GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes)` and handed
+that same value on as the `LPBYTE` to fill. A `GMEM_MOVEABLE` handle is not
+the address of the bytes (it is a block header; `GlobalLock` returns the
+pointer), so the conversion wrote over the header. The following
+`GlobalFree` then hit a corrupted heap: the first caller that asked for the
+format hung inside the allocator, because the heap lock was taken and never
+released. Nothing in the selftest asked for `CF_METAFILEPICT` — only the
+format enumerator and `QueryGetData` did — so the path was never run.
+
+- How it was found: a new check that calls `GetData(CF_METAFILEPICT)` and
+  plays the resulting `hMF` into a bitmap never printed its result. A
+  standalone probe (`GetData` alone) blocked in the same place, and a step
+  by step probe of the conversion showed the block's `GlobalFree` as the
+  last statement reached (exit `0xC0000374`, `STATUS_HEAP_CORRUPTION`); the
+  same sequence with a `calloc` buffer, or without `SetMetaFileBitsEx`,
+  finished cleanly, which pinned it on the moveable handle.
+- Fix: `GlobalAlloc` the buffer, `GlobalLock` it, pass the locked pointer
+  to `GetWinMetaFileBits` and `SetMetaFileBitsEx`, then `GlobalUnlock` and
+  `GlobalFree`; the `METAFILEPICT` block's own `GlobalLock` is now checked
+  for NULL and releases both the block and the `hMF` on failure.
+- Checked: `tools\selftest.cpp`, in the data object block:
+  `GetData(CF_METAFILEPICT) returns a METAFILEPICT (mm=8 xExt=14816 yExt=9525)
+  that draws the board` — the `METAFILEPICT` has `MM_ANISOTROPIC`, a positive
+  HIMETRIC extent and a non-NULL `hMF`, and playing it into a 200x200 bitmap
+  with the extent as the window origin paints the board (non-white pixels).
+  Before the fix the check never returned (the process hung; the run was
+  killed after 20 s with the line before it as the last output); with it
+  `223 checks, 0 failed` (was 222). The tool also flushes stdout after every
+  check now, so a hung check shows where it stopped. `scripts\smoke-test.ps1`
+  re-run: all twenty-one checks `True`.
 
 ## Fixed (property page apply round)
 

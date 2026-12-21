@@ -50,7 +50,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 - PowerPoint renders the slide picture from `IDataObject::GetData` for
   `CF_ENHMETAFILE` (14, `TYMED_ENHMF`) and `CF_METAFILEPICT` (3,
   `TYMED_MFPICT`). Refusing both shows the red-X placeholder. `CreateEnhMetaFile`
-  takes its frame in **0.01 mm**, not pixels.
+  takes its frame in **0.01 mm**, not pixels. The metafile picture is the
+  EMF converted with `GetWinMetaFileBits`; the conversion writes into the
+  pointer `GlobalLock` returns from the `GMEM_MOVEABLE` buffer, never at the
+  handle itself (finding 69).
 - `IDataObject::EnumFormatEtc(DATADIR_GET)` lists those two formats (EMF
   first), `GetCanonicalFormatEtc` returns the requested format with `ptd`
   cleared (`S_OK`, or `DATA_S_SAMEFORMATETC` when a device was given), and

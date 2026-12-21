@@ -1772,13 +1772,21 @@ class GeoCtl : public IOleObject,
             HMETAFILE hmf = NULL;
             UINT bytes = GetWinMetaFileBits(emf, 0, NULL, MM_ANISOTROPIC, ref);
             if (bytes) {
-                BYTE *buf = (BYTE *)GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
+                // The buffer is GlobalAlloc(GMEM_MOVEABLE), so its handle is not
+                // the address of the bytes: GlobalLock hands out the pointer the
+                // conversion writes to. Writing at the handle (what this did
+                // with GMEM_MOVEABLE) overwrote the block header and corrupted
+                // the heap on the GlobalFree: the first caller that asked for
+                // the metafile picture hung in the allocator (finding 69).
+                HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
+                BYTE *buf = h ? (BYTE *)GlobalLock(h) : NULL;
                 if (buf) {
                     // The WMF bits go straight into an HMETAFILE for METAFILEPICT.
                     GetWinMetaFileBits(emf, bytes, buf, MM_ANISOTROPIC, ref);
                     hmf = SetMetaFileBitsEx(bytes, buf);
-                    GlobalFree(buf);
+                    GlobalUnlock(h);
                 }
+                if (h) GlobalFree(h);
             }
             ReleaseDC(NULL, ref);
             DeleteEnhMetaFile(emf);
@@ -1786,6 +1794,7 @@ class GeoCtl : public IOleObject,
             HGLOBAL glob = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(METAFILEPICT));
             if (!glob) { DeleteMetaFile(hmf); return E_OUTOFMEMORY; }
             METAFILEPICT *mfp = (METAFILEPICT *)GlobalLock(glob);
+            if (!mfp) { GlobalFree(glob); DeleteMetaFile(hmf); return E_OUTOFMEMORY; }
             mfp->mm = MM_ANISOTROPIC;
             mfp->xExt = m_extent.cx;
             mfp->yExt = m_extent.cy;

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.38.0 — 2026-12-22
+
+- `GetData(CF_METAFILEPICT)` no longer corrupts the heap (finding 69): the
+  WMF bits were written at a `GMEM_MOVEABLE` handle instead of the pointer
+  `GlobalLock` returns, so the block header was overwritten and the
+  `GlobalFree` that followed hung inside the allocator. The first caller
+  that asked for the metafile picture stalled the host.
+- `tools\selftest.cpp` 222 → 223 checks, 0 failed: the metafile picture is
+  requested, its `MM_ANISOTROPIC` extent and `hMF` checked, and played into
+  a bitmap to confirm it draws the board; `check()` flushes stdout so a hung
+  check shows where it stopped. `scripts\smoke-test.ps1` re-run: all
+  twenty-one checks `True`.
+
 ## 0.37.0 — 2026-12-22
 
 - The property page writes back only the fields the user edited (finding

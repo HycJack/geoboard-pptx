@@ -111,6 +111,7 @@ static void check(bool ok, const char *what) {
     ++g_checks;
     if (!ok) ++g_failed;
     printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    fflush(stdout);   // so a check that hangs shows where it stopped
 }
 
 static bool approx(double a, double b) {
@@ -1720,6 +1721,56 @@ int main(void) {
         printed.dwAspect = DVASPECT_DOCPRINT;
         check(d2->QueryGetData(&printed) == DV_E_DVASPECT,
               "QueryGetData refuses an aspect other than content");
+        // The second format, CF_METAFILEPICT: a classic container asks for it
+        // and draws the HMETAFILE inside. GetData has to hand out a picture
+        // that really draws the board; nothing exercised this path before
+        // (finding 69).
+        {
+            STGMEDIUM mp;
+            ZeroMemory(&mp, sizeof mp);
+            HRESULT hm = d2->GetData(&wmf, &mp);
+            bool ok = false, drew = false;
+            long extx = 0, exty = 0, mode = 0;
+            if (SUCCEEDED(hm) && mp.tymed == TYMED_MFPICT && mp.hGlobal) {
+                METAFILEPICT *mfp = (METAFILEPICT *)GlobalLock(mp.hGlobal);
+                if (mfp) {
+                    mode = mfp->mm;
+                    extx = mfp->xExt;
+                    exty = mfp->yExt;
+                    ok = mfp->hMF != NULL && mfp->mm == MM_ANISOTROPIC && mfp->xExt > 0 && mfp->yExt > 0;
+                    if (mfp->hMF) {
+                        // Draw it the way a container does: the suggested size
+                        // (HIMETRIC) mapped onto a 200x200 pixel square.
+                        HDC screen = GetDC(NULL);
+                        HDC dc = CreateCompatibleDC(screen);
+                        HBITMAP bmp = CreateCompatibleBitmap(screen, 200, 200);
+                        HGDIOBJ old = SelectObject(dc, bmp);
+                        HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
+                        RECT all = { 0, 0, 200, 200 };
+                        FillRect(dc, &all, white);
+                        DeleteObject(white);
+                        SetMapMode(dc, MM_ANISOTROPIC);
+                        SetWindowExtEx(dc, mfp->xExt, mfp->yExt, NULL);
+                        SetViewportExtEx(dc, 200, 200, NULL);
+                        PlayMetaFile(dc, mfp->hMF);
+                        GdiFlush();
+                        for (int py = 0; py < 200 && !drew; py += 4)
+                            for (int px = 0; px < 200 && !drew; px += 4)
+                                if (GetPixel(dc, px, py) != RGB(255, 255, 255)) drew = true;
+                        SelectObject(dc, old);
+                        DeleteObject(bmp);
+                        DeleteDC(dc);
+                        ReleaseDC(NULL, screen);
+                    }
+                    GlobalUnlock(mp.hGlobal);
+                }
+                ReleaseStgMedium(&mp);
+            }
+            char msg[220];
+            sprintf(msg, "GetData(CF_METAFILEPICT) returns a METAFILEPICT (mm=%ld xExt=%ld yExt=%ld) that draws the board",
+                    mode, extx, exty);
+            check(SUCCEEDED(hm) && ok && drew, msg);
+        }
         d2->Release();
     }
 
