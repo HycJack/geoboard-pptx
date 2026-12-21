@@ -1668,11 +1668,17 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP EnableModeless(BOOL) { return S_OK; }
 
     // IViewObject2
-    STDMETHODIMP Draw(DWORD aspect, LONG, void *, DVTARGETDEVICE *, HDC, HDC hdc, LPCRECTL bounds,
+    STDMETHODIMP Draw(DWORD aspect, LONG lindex, void *, DVTARGETDEVICE *, HDC, HDC hdc, LPCRECTL bounds,
                       LPCRECTL, BOOL(STDMETHODCALLTYPE *)(ULONG_PTR), ULONG_PTR) {
         note("Draw");
         if (!hdc || !bounds) return E_POINTER;
         if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
+        // There is one picture and no portion list: lindex other than -1 names
+        // something the control cannot draw. The documented answer is
+        // DV_E_LINDEX; answering S_OK and drawing the whole picture anyway
+        // told the container it had drawn the part it asked for (finding 79,
+        // the Draw counterpart of the GetData lindex check of finding 33).
+        if (lindex != -1) return DV_E_LINDEX;
         RECT rc = { (LONG)bounds->left, (LONG)bounds->top, (LONG)bounds->right, (LONG)bounds->bottom };
         RenderToDC(hdc, &rc);
         return S_OK;

@@ -90,7 +90,9 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   `E_NOTIMPL` (the control has no separate-window activation); the other verbs
   answer `S_OK`.
 - `IViewObject2` serves `DVASPECT_CONTENT` only: `Draw` refuses another aspect
-  (`DV_E_DVASPECT`) and a null `hdc`/`bounds` (`E_POINTER`), `GetExtent`
+  (`DV_E_DVASPECT`), a null `hdc`/`bounds` (`E_POINTER`), and an `lindex` other
+  than -1 (`DV_E_LINDEX`, finding 79 — there is one picture and no portion
+  list, as for `IDataObject::GetData` in finding 33), `GetExtent`
   answers the content size for `DVASPECT_CONTENT` and refuses another aspect
   the same way (finding 70), `SetAdvise` keeps
   the aspect and the `advf` flags and refuses another aspect, `GetAdvise`

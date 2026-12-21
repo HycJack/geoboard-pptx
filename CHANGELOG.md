@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.50.0 — 2026-12-22
+
+- `IViewObject::Draw` now refuses an `lindex` other than -1 with `DV_E_LINDEX`
+  instead of answering `S_OK` and drawing the whole picture anyway
+  (finding 79). It is the `Draw` counterpart of the `GetData`/`QueryGetData`
+  lindex check. A refused index draws nothing.
+- `tools\selftest.cpp` 276 → 280 checks, 0 failed (three fail against the
+  0.49.0 DLL: `280 checks, 3 failed`), counting the pixels a refused index
+  leaves on a DIB. Smoke all twenty-one checks `True`.
+
 ## 0.49.0 — 2026-12-22
 
 - The grid is drawn at every zoom (finding 78). A step that would need more

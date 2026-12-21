@@ -175,6 +175,43 @@ static int drawn_pixels(IViewObject *vo, int w, int h, COLORREF col) {
     return count;
 }
 
+// How many non-white pixels a Draw of the picture leaves in a DIB of the given
+// size (0 when Draw was refused and drew nothing); *hrOut gets Draw's HRESULT.
+// Used to see that a refused aspect or index draws nothing at all.
+static int drawn_nonwhite(IViewObject *vo, int w, int h, LONG index, HRESULT *hrOut) {
+    HDC screen = GetDC(NULL);
+    HDC mem = screen ? CreateCompatibleDC(screen) : NULL;
+    BITMAPINFO bi;
+    ZeroMemory(&bi, sizeof bi);
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = mem ? CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    int count = 0;
+    HRESULT hr = E_FAIL;
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        RECT all = { 0, 0, w, h };
+        FillRect(mem, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        RECTL r = { 0, 0, w, h };
+        hr = vo->Draw(DVASPECT_CONTENT, index, NULL, NULL, NULL, mem, &r, NULL, NULL, 0);
+        if (SUCCEEDED(hr)) {
+            const DWORD *px = (const DWORD *)bits;
+            for (int i = 0; i < w * h; i++)
+                if ((px[i] & 0xFFFFFF) != 0xFFFFFF) ++count;
+        }
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    if (mem) DeleteDC(mem);
+    if (screen) ReleaseDC(NULL, screen);
+    if (hrOut) *hrOut = hr;
+    return count;   // 0 when the request was refused and nothing was drawn
+}
 // A scratch IStorage backed by memory, so the persistence checks need no file.
 static IStorage *scratch_storage() {
     ILockBytes *lb = NULL;
@@ -1628,6 +1665,23 @@ int main(void) {
                       "Draw refuses a null bounds with E_POINTER");
                 check(vo2->Draw(DVASPECT_THUMBNAIL, -1, NULL, NULL, NULL, dc, &r, NULL, NULL, 0) == DV_E_DVASPECT,
                       "Draw refuses another aspect with DV_E_DVASPECT");
+                // Finding 79: lindex is part of the request. Only -1 (the
+                // whole aspect) exists, and the documented answer for any other
+                // index is DV_E_LINDEX; answering S_OK and drawing the same
+                // picture hid the mistake, as it did for GetData (finding 33).
+                check(vo2->Draw(DVASPECT_CONTENT, 0, NULL, NULL, NULL, dc, &r, NULL, NULL, 0) == DV_E_LINDEX,
+                      "Draw refuses lindex 0 with DV_E_LINDEX (finding 79)");
+                check(vo2->Draw(DVASPECT_CONTENT, 5, NULL, NULL, NULL, dc, &r, NULL, NULL, 0) == DV_E_LINDEX,
+                      "Draw refuses lindex 5 with DV_E_LINDEX (finding 79)");
+                {
+                    HRESULT dhr = S_OK;
+                    int nw = drawn_nonwhite(vo2, 200, 150, 0, &dhr);
+                    check(dhr == DV_E_LINDEX && nw == 0,
+                          "a refused lindex draws nothing onto the DC (finding 79)");
+                    int ok = drawn_nonwhite(vo2, 200, 150, -1, &dhr);
+                    check(dhr == S_OK && ok > 0,
+                          "lindex -1 still draws the picture (finding 79)");
+                }
                 ReleaseDC(NULL, dc);
                 vo2->Release();
             }

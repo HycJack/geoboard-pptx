@@ -6,7 +6,30 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-78, newest first).
+the file (findings 20-79, newest first).
+
+## Fixed (draw index round)
+
+### 79. `IViewObject::Draw` ignored `lindex`, so every index drew the same picture
+
+`Draw` took the aspect, the DC and the bounds, and never looked at `lindex`:
+`Draw(DVASPECT_CONTENT, 0, …)` on a white 200×150 DIB answered `S_OK` and left
+the picture on it, the same for index 5. The documented
+return codes for `IViewObject::Draw` list `DV_E_LINDEX` for "invalid value for
+lindex; currently only -1 is supported", so a container asking for a portion of
+a presentation that has exactly one picture was told the portion was drawn. It
+is the `Draw` counterpart of finding 33 (`GetData` and `QueryGetData` already
+refuse `lindex` other than -1 with `DV_E_FORMATETC`).
+
+- Fix: `Draw` takes `lindex` and answers `DV_E_LINDEX` unless it is -1, after
+  the aspect and null-argument checks; nothing is drawn. `IViewObject2::GetExtent`
+  keeps its signature: its reference describes `lindex` as "only possible -1"
+  but names no error for another value, unlike `Draw`.
+- Checked: `tools\selftest.cpp` (276 → 280 checks, 0 failed): index 0 and
+  index 5 answer `DV_E_LINDEX`, a refused index leaves a white 200×150 DIB
+  untouched (`drawn_nonwhite` = 0), and index -1 still draws the picture.
+  Against the 0.49.0 DLL three of the four fail (`280 checks, 3 failed`). Smoke
+  re-run: twenty-one checks `True`.
 
 ## Fixed (grid drawing round)
 
