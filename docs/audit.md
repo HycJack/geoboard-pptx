@@ -6,7 +6,50 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-29, newest first).
+the file (findings 20-31, newest first).
+
+## Fixed (undo round 2)
+
+### 31. A load kept the undo history of the previous document
+
+`Load` replaced the construction, the view and the grid step but left the undo
+stack alone, and the selection index with it. The control's own `Load` is
+what runs when a host loads a stored object into an existing instance (and
+what the self test's save/load round trip calls), so `Undo()` after a load
+restored a state from before the load: a point, a view or a grid that was
+never saved in this document, and Ctrl+Z took away what the load had just put
+back.
+
+- Fix: `Load` clears the undo history (`m_undoN = 0`), drops the selection and
+  the per-gesture flags once the streams are read.
+- Checked: `tools\selftest.cpp`, after a save and a load that restores the
+  points, the view and the snap step: `Load starts with an empty undo history`
+  (`CanUndo` reads `FALSE`); `86 checks, 0 failed`.
+
+### 30. A drag that snapped back onto the same spot cost an undo step
+
+`WM_MOUSEMOVE` pushed the undo snapshot on the first move of a drag, before it
+knew whether the snapped point landed anywhere new. With a grid on, a drag
+that stays inside one cell (`2.5, 0.5` dragged to `2.6, 0.52`, expecting
+`2.5, 0.5`) pushed a snapshot identical to the state already standing there,
+so `Undo()` and Ctrl+Z did nothing visible and took two undos to get back to
+the change before the drag. The same first-move push in the pan branch cost a
+step for a move that reported the same cursor position.
+
+- Fix: the drag branch snaps first, compares the snapped point with the point
+  being dragged (`same_point`) and returns when they are equal; `push_undo()`
+  runs only when the point really leaves its place, and `m_dragPushed` is set
+  then. The pan branch returns on a zero delta and pushes on the first move
+  that moves the view.
+- Checked: `scripts\smoke-test.ps1` drags A from `(2.5, 0.5)` to `(2.6, 0.52)`
+  with the 0.5 grid on, saves `board-drag-same.pptx` (the saved construction
+  is still `2.5, 0.5`), sends Ctrl+Z and saves `board-drag-same-undo.pptx`:
+  `A is still 2.5 after a drag that snaps back to the same spot: True`,
+  `Ctrl+Z after that no-op drag takes back the real drag (A = -1.6): True`,
+  `and leaves no 2.5 behind: True`. The deck stream confirms it:
+  `board-drag-same.pptx` holds `2.5 0.5 1.2 1.4 2.2000 -1.6 -0.4 2.6`,
+  `board-drag-same-undo.pptx` holds `-1.6 -0.9 1.2 1.4 2.2 -1.6 -0.4 2.6`
+  with the same view `0 -0.7 1.0 0.5`.
 
 ## Fixed (undo round)
 

@@ -194,10 +194,14 @@ empty stack it returns false, which lets the key fall through to the host
 point calls `push_undo()` only when the value really changes (`set_coord_value`,
 `set_view_value`, `set_snap_value`, `zoom_about`, `reset_view`, `reset_board`,
 `nudge_sel`). A drag or a pan is one gesture and one undo step: the first
-`WM_MOUSEMOVE` after the button went down pushes (`m_dragPushed` /
-`m_panPushed`, cleared in `WM_LBUTTONDOWN` / `WM_MBUTTONDOWN`), and the rest of
-the gesture does not. The stack lives in the control, not in the slide:
-`IPersistStorage` stores the construction and the view, not the history.
+`WM_MOUSEMOVE` that really moves the point or the view pushes
+(`m_dragPushed` / `m_panPushed`, cleared in `WM_LBUTTONDOWN` / `WM_MBUTTONDOWN`),
+and the rest of the gesture does not. With a grid on the snapped point is
+compared with the point being dragged first (`same_point`), so a drag that
+stays inside one cell pushes nothing and costs no undo step (finding 30). The
+stack lives in the control, not in the slide: `IPersistStorage` stores the
+construction and the view, not the history, and `Load` clears the history and
+the selection once it has read the streams (finding 31).
 
 ## Files
 

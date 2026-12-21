@@ -22,15 +22,21 @@
   show, so a key the control does not use was dropped while the control held
   the focus. `ActivateInPlace` now remembers the window
   `IOleInPlaceSite::GetWindow` returned and `pass_key` uses it (finding 29).
-- `tools\selftest.cpp` now has 85 checks (was 72): `CanUndo`, `Undo`, an empty
+- `tools\selftest.cpp` now has 86 checks (was 72): `CanUndo`, `Undo`, an empty
   stack, same-value writes, one state per change, grid/view/reset undone, the
-  32-step depth, the `IDispatch` names 16 and 102, and `Ctrl+Z` through
-  `TranslateAccelerator`.
+  32-step depth, the `IDispatch` names 16 and 102, `Ctrl+Z` through
+  `TranslateAccelerator`, and `Load` starting with an empty history.
 - `scripts\smoke-test.ps1`: after the slide round trip it presses `+` three
   times, sends `Ctrl+Z` twice (attaching to the control window's thread and
   setting `VK_CONTROL` there), saves a deck at each step, and checks the saved
   `GeoBoardView` streams: zoom 1.728, 1.44, 1.2 — all `True`, and the earlier
-  `ViewCenterX = -1` checks still `True`.
+  `ViewCenterX = -1` checks still `True`. It also drags A onto the same grid
+  cell and checks that this no-op drag leaves A at `2.5, 0.5`, then sends
+  Ctrl+Z and finds `A_X = -1.6` (the drag before it undone, not a snapshot of
+  the state that was already there — finding 30).
+- A drag or pan whose first move ends on the spot the point already occupies
+  no longer costs an undo step (finding 30), and `Load` clears the undo
+  history and the selection (finding 31).
 - The DLL's version resource is 0.12.0.0.
 
 ## 0.11.0 — 2026-12-21

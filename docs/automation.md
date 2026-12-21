@@ -67,10 +67,12 @@ control dirty. A write that stores the same value (`A_X = -1.6` when A is
 already there) and a `Reset` on an unchanged construction save nothing. In a
 slide show `Ctrl+Z` does the same through the keyboard path the other keys
 use (`key_command`); with an empty stack the key is left to the host, so the
-host's own undo still works until the board has something to undo. The stack
-lives in the control, not in the slide: saving and reopening the deck
-restores the construction and the view, but a fresh control starts with an
-empty stack.
+host's own undo still works until the board has something to undo. A drag
+that ends on the point where it started — with a grid on, a drag inside one
+cell — is no step at all. The stack lives in the control, not in the slide:
+saving and reopening the deck restores the construction and the view, but a
+fresh control starts with an empty stack, and `Load` (a host loading a stored
+object into an existing instance) clears the history and the selection.
 
 ## Events
 
@@ -155,7 +157,7 @@ too: an empty stack (`CanUndo` false, `Undo` returns `S_FALSE`), a write of
 the value already stored saving nothing, `Undo` restoring a coordinate, the
 grid and the view one at a time, `Reset` undone, the depth (32 states, the
 oldest dropped), the three names through `IDispatch`, and `Ctrl+Z` through
-`TranslateAccelerator`. It prints one line per check (85 checks) and exits
+`TranslateAccelerator`. It prints one line per check (86 checks) and exits
 non-zero if any failed.
 
 ```

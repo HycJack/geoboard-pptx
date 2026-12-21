@@ -1154,6 +1154,12 @@ class GeoCtl : public IOleObject,
             }
             st->Release();
         }
+        // A load is a new starting state: the history and the selection
+        // belong to the document that was there before, not to this one.
+        m_undoN = 0;
+        m_sel = -1;
+        m_dragPushed = false;
+        m_panPushed = false;
         m_dirty = FALSE;
         Invalidate();
         return S_OK;
@@ -1786,6 +1792,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             client_size(&cw, &ch);
             View v = make_view(cw, ch, m_view);
             int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
+            if (x == m_panx && y == m_pany) return 0;
             if (!m_panPushed) { push_undo(); m_panPushed = true; }
             m_view.cx -= (x - m_panx) / v.s;
             m_view.cy += (y - m_pany) / v.s;
@@ -1800,15 +1807,16 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         View v = make_view(cw, ch, m_view);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
         Pt p = view_to_world(v, x, y);
-        if (!m_dragPushed) { push_undo(); m_dragPushed = true; }
         p.x = snap_coord(p.x, m_snap);
         p.y = snap_coord(p.y, m_snap);
-        switch (m_drag) {
-        case 0: m_board.A = p; break;
-        case 1: m_board.B = p; break;
-        case 2: m_board.C = p; break;
-        case 3: m_board.D = p; break;
-        }
+        // A move that snaps to the spot the point is already on changes
+        // nothing, so it must not cost an undo step: the snapshot is taken
+        // when the point really leaves its old place, not on the first move.
+        Pt *dragpts[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
+        Pt *q = dragpts[m_drag];
+        if (same_point(*q, p)) return 0;
+        if (!m_dragPushed) { push_undo(); m_dragPushed = true; }
+        *q = p;
         m_dirty = TRUE;
         InvalidateRect(m_hwnd, NULL, FALSE);
         return 0;

@@ -580,6 +580,9 @@ int main(void) {
                   SUCCEEDED(board->get_ViewCenterY(&ly)) && approx(ly, -0.25),
                   "Load restores the points and the view");
             check(SUCCEEDED(board->get_Snap(&ls)) && approx(ls, 0.5), "Load restores the snap step");
+            VARIANT_BOOL lc = VARIANT_TRUE;
+            check(SUCCEEDED(board->get_CanUndo(&lc)) && lc == VARIANT_FALSE,
+                  "Load starts with an empty undo history");
             board->put_Snap(0.0);
             stg->Release();
         }

@@ -209,6 +209,19 @@ try {
     $pres.SaveAs($d)
     Write-Output "saved $d (after G and a drag with the grid on)"
 
+    # A drag that snaps back onto the same grid cell changes nothing, so it
+    # must not cost an undo step: Ctrl+Z has to take back the drag before it
+    # (A back to its default -1.6), not a snapshot of the state already
+    # standing there.
+    [GeoTest]::Drag($hwnd, 2.5, 0.5, 2.6, 0.52)
+    $ds = Join-Path $root 'board-drag-same.pptx'
+    $pres.SaveAs($ds)
+    Write-Output "saved $ds (after a drag that snaps back to the same spot)"
+    [GeoTest]::CtrlZ($hwnd)
+    $du = Join-Path $root 'board-drag-same-undo.pptx'
+    $pres.SaveAs($du)
+    Write-Output "saved $du (after Ctrl+Z on that drag)"
+
     # A gesture cut short by leaving the slide: press the middle button, pan by
     # one unit of world x, switch to slide 2 and back (the button up never
     # arrives), then post bare mouse moves. The view after the return must be
@@ -277,6 +290,9 @@ try {
     Write-Output "saved A_X = -1.6 after R: $(Find-Double $c -1.6)"
     Write-Output "saved A_X = 2.5 with the grid on (drag to 2.33): $(Find-Double $d 2.5)"
     Write-Output "saved A_Y = 0.5 with the grid on (drag to 0.42): $(Find-Double $d 0.5)"
+    Write-Output "A is still 2.5 after a drag that snaps back to the same spot: $(Find-Double $ds 2.5)"
+    Write-Output "Ctrl+Z after that no-op drag takes back the real drag (A = -1.6): $(Find-Double $du -1.6)"
+    Write-Output "and leaves no 2.5 behind: $(-not (Find-Double $du 2.5))"
     Write-Output "saved ViewCenterX = -1 after the pan: $(Find-Double $e -1.0 0.02)"
     Write-Output "saved ViewCenterX is still -1 after the slide round trip: $(Find-Double $f -1.0 0.02)"
     Write-Output "zoom = 1.728 after three Plus presses: $(Find-Double $g 1.728)"

@@ -85,10 +85,11 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   0.05 to 5, and is stored in the presentation too.
 - Undo: `Ctrl+Z` in the show, or `Undo()` / `CanUndo` from a script, takes
   back the last change to the construction, the view or the grid (32 steps).
-  One snapshot is kept per gesture, so one drag or one pan is one undo step.
-  The undo stack lives in the control, not in the slide: saving and reopening
-  the deck restores the construction and the view, but a fresh control starts
-  with nothing to undo.
+  One snapshot is kept per gesture, so one drag or one pan is one undo step,
+  and a drag that ends where it started is no step at all. The undo stack
+  lives in the control, not in the slide: saving and reopening the deck
+  restores the construction and the view, but a fresh control starts with
+  nothing to undo, and loading a stored object clears the history.
 
 ## What does not
 
@@ -191,12 +192,17 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   `VK_CONTROL` set in that window's thread keyboard state (this session has no
   foreground window for `keybd_event`). The `Ctrl+Z` through the container's
   `TranslateAccelerator` path is covered by `tools\selftest.exe`.
+- A drag that snaps back onto the same spot costs no undo step: with the 0.5
+  grid on, the smoke test drags A from (2.5, 0.5) to (2.6, 0.52), saves a deck
+  (the construction is still 2.5, 0.5), sends `Ctrl+Z` and saves another. The
+  second deck's `GeoBoard` stream holds `A = (-1.6, -0.9)`: the drag before it
+  undone, not a copy of the state that was already there (finding 30).
 - The focus on a reactivated control: PowerPoint does not put the keyboard
   back into a control that a slide change deactivated and reactivated, so keys
   posted to its new window did nothing (`zoom = 1.728 …: False` before the
   fix). The control now remembers that it held the focus and takes it back
   when it is activated again (`zoom = 1.728 …: True`).
-- `tools\selftest.exe`: 85 checks, 0 failed — direct interface, `IDispatch`
+- `tools\selftest.exe`: 86 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
   persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
   per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`) and
