@@ -1695,6 +1695,51 @@ int main(void) {
                       approx(afterA, -1.6),
                       "Undo during a drag takes it back and ends it: the next mouse move moves nothing");
             }
+            // The same for a key or the wheel while the mouse button is still
+            // down (finding 64): '+' zooms the view, which replaces the state
+            // the drag was changing, so the drag ends there and the next mouse
+            // move must not go on moving the point on a stale snapshot.
+            {
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                while (board->Undo() == S_OK) {}
+                RECT r4 = { 10, 20, 310, 220 };
+                ipo->SetObjectRects(&r4, &r4);
+                double cw = 300, ch = 200, s;
+                double sx = cw / 11.6, sy = ch / 8.6;
+                s = (sx < sy ? sx : sy) * 0.92;
+                double x0 = -5.8, x1 = 5.8, y0 = -5.0, y1 = 3.6;
+                int ax = (int)((-1.6 - x0) * s + (cw - (x1 - x0) * s) / 2 + 0.5);
+                int ay = (int)((y1 - (-0.9)) * s + (ch - (y1 - y0) * s) / 2 + 0.5);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(ax, ay));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 40, ay - 20));
+                double dragA = 0;
+                board->get_A_X(&dragA);
+                SendMessageA(wnd2, WM_KEYDOWN, VK_OEM_PLUS, 0);
+                double afterKey = 0, zoomKey = 0;
+                board->get_A_X(&afterKey);
+                board->get_Zoom(&zoomKey);
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 90, ay - 60));
+                double afterMore = 0;
+                board->get_A_X(&afterMore);
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(ax + 90, ay - 60));
+                check(!approx(dragA, -1.6) && approx(afterKey, dragA) &&
+                      approx(afterMore, dragA) && zoomKey > 1.0,
+                      "a key pressed during a drag ends the drag: the next mouse move moves nothing (finding 64)");
+                // The drag and the zoom are two steps, not one: the first Undo
+                // takes the zoom back and leaves A where the drag left it, the
+                // second takes the drag back.
+                board->Undo();
+                double afterU1 = 0, zoomU1 = 0;
+                board->get_A_X(&afterU1);
+                board->get_Zoom(&zoomU1);
+                board->Undo();
+                double afterU2 = 0;
+                board->get_A_X(&afterU2);
+                check(approx(afterU1, dragA) && approx(zoomU1, 1.0) && approx(afterU2, -1.6),
+                      "a key that ends a drag is one undo step of its own (finding 64)");
+            }
             board->Reset();
             board->ResetView();
             { RECT r3 = { 10, 20, 310, 220 }; ipo->SetObjectRects(&r3, &r3); }

@@ -866,6 +866,7 @@ class GeoCtl : public IOleObject,
     bool set_snap_value(double v) {
         if (!snap_usable(v)) return false;
         if (v == m_snap) return true;
+        cancel_gesture();
         push_undo();
         m_snap = v;
         changed_view();
@@ -878,6 +879,7 @@ class GeoCtl : public IOleObject,
         double nx = m_view.cx + dx * (kViewW / m_view.zoom);
         double ny = m_view.cy + dy * (kViewH / m_view.zoom);
         if (nx == m_view.cx && ny == m_view.cy) return false;
+        cancel_gesture();
         push_undo();
         m_view.cx = nx;
         m_view.cy = ny;
@@ -989,6 +991,7 @@ class GeoCtl : public IOleObject,
         if (zoom < kZoomMin) zoom = kZoomMin;
         if (zoom > kZoomMax) zoom = kZoomMax;
         if (zoom == m_view.zoom) return;
+        cancel_gesture();
         push_undo();
         Pt anchor = view_to_world(make_view(w, h, m_view), x, y);
         double s = view_scale(w, h, zoom);
@@ -1026,6 +1029,7 @@ class GeoCtl : public IOleObject,
         // used (it must not turn the slide), but nothing changed: no undo step
         // and no event.
         if (same_point(*p[m_sel], next)) return true;
+        cancel_gesture();
         push_undo();
         *p[m_sel] = next;
         m_dirty = TRUE;

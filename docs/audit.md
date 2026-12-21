@@ -6,7 +6,34 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-63, newest first).
+the file (findings 20-64, newest first).
+
+## Fixed (gesture round)
+
+### 64. A key or the wheel during a drag replaced the state the drag was changing without ending the drag
+
+Finding 62 ended a drag when Undo replaced its state, but four other changes
+still pushed an undo snapshot while `m_drag`/`m_dragPushed` were set: an arrow
+key nudging the selected point (`nudge_sel`), the wheel or `+`/`-` zooming
+(`zoom_about`), Ctrl+arrows panning (`pan_view`) and `G` toggling the grid
+(`set_snap_value`). The drag went on afterwards on top of the new state: the
+mouse moved the point again without pushing a snapshot, so one drag became
+two or more undo steps and part of it could not be undone on its own.
+
+- Fix: those four paths call `cancel_gesture()` before they push their own
+  snapshot, as the changes fixed in finding 62 already do. A key or a wheel
+  turned during a drag now ends the drag there; the mouse-up sees no gesture.
+- Checked: `tools\selftest.cpp` (inside the `FakeSite` activation block, real
+  `GeoBoardControlWindow`): `WM_LBUTTONDOWN` on A, a moving `WM_MOUSEMOVE`,
+  `WM_KEYDOWN VK_OEM_PLUS` (zoom in), a further `WM_MOUSEMOVE`, `WM_LBUTTONUP`.
+  The zoom is applied (`Zoom > 1`), the further move leaves A where the drag
+  left it (`a key pressed during a drag ends the drag: the next mouse move
+  moves nothing (finding 64)`), and the drag and the zoom are two undo steps
+  (`a key that ends a drag is one undo step of its own (finding 64)`). The
+  first check **fails without the fix** (`197 checks, 1 failed` with
+  `cancel_gesture()` removed from `zoom_about` alone); with it
+  `197 checks, 0 failed` (was 195). `scripts\smoke-test.ps1` re-run: all
+  twenty-one checks `True`.
 
 ## Fixed (class factory round)
 

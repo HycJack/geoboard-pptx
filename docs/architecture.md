@@ -135,8 +135,9 @@ only when `m_advise` is still that sink (finding 61).
 A drag or pan pushes one undo snapshot when it first changes something. Any
 change that replaces the state from outside the gesture — `pop_undo`,
 `reset_board`, `reset_view`, `fit_view`, `set_coord_value`, `set_point`,
-`start_fresh` — calls `cancel_gesture()` first, which clears the drag/pan
-state and releases the mouse capture (finding 62): the gesture's snapshot is
+`start_fresh`, the arrow-key nudge, the wheel/`+`/`-` zoom, the keyboard pan
+and `Snap` — calls `cancel_gesture()` first, which clears the drag/pan state
+and releases the mouse capture (findings 62 and 64): the gesture's snapshot is
 gone with the change, so the mouse can no longer go on dragging a point that
 could not be undone.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.0 — 2026-12-22
+
+- A key or the wheel turned during a drag now ends the drag: the arrow keys,
+  `+`/`-` zoom, Ctrl+arrows pan and `G` call `cancel_gesture()` before they
+  push their snapshot, so a drag no longer continues on a stale snapshot and
+  one drag stays one undo step (finding 64).
+- `tools\selftest.cpp` 195 → 197 checks, 0 failed (the first new check fails
+  without the fix); `scripts\smoke-test.ps1` re-run: all twenty-one checks
+  `True`.
+
 ## 0.32.0 — 2026-12-22
 
 - `DllCanUnloadNow` now counts the class factory: a factory still held keeps
