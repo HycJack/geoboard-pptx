@@ -50,6 +50,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <math.h>
 #include <initguid.h>
 
@@ -2370,6 +2371,33 @@ int main(void) {
               "DoVerb(OLEIVERB_OPEN) answers E_NOTIMPL");
         check(SUCCEEDED(olv->SetClientSite(NULL)) && olv->GetClientSite(NULL) == E_POINTER,
               "SetClientSite(NULL) succeeds and GetClientSite refuses a null out parameter");
+        // Finding 81: GetUserType ignored dwFormOfType and answered the same
+        // string for all three forms, so a container asking for the short name
+        // or the application name was told the class name.
+        {
+            LPOLESTR full = NULL, shrt = NULL, app = NULL, odd = NULL;
+            HRESULT hf = olv->GetUserType(USERCLASSTYPE_FULL, &full);
+            HRESULT hs = olv->GetUserType(USERCLASSTYPE_SHORT, &shrt);
+            HRESULT ha = olv->GetUserType(USERCLASSTYPE_APPNAME, &app);
+            check(SUCCEEDED(hf) && full && wcscmp(full, L"GeoBoard Control") == 0,
+                  "GetUserType(FULL) answers the full class name (finding 81)");
+            check(SUCCEEDED(hs) && shrt && wcscmp(shrt, L"GeoBoard") == 0 &&
+                  wcslen(shrt) <= 15,
+                  "GetUserType(SHORT) answers the short name, at most 15 characters (finding 81)");
+            check(SUCCEEDED(ha) && app && wcscmp(app, L"GeoBoard") == 0,
+                  "GetUserType(APPNAME) answers the application name (finding 81)");
+            check(full && shrt && wcscmp(full, shrt) != 0,
+                  "the full and short names differ (finding 81)");
+            HRESULT ho = olv->GetUserType(99, &odd);
+            check(SUCCEEDED(ho) && odd && full && wcscmp(odd, full) == 0,
+                  "an unknown form falls back to the full name (finding 81)");
+            check(olv->GetUserType(USERCLASSTYPE_FULL, NULL) == E_POINTER,
+                  "GetUserType refuses a null out pointer");
+            if (full) CoTaskMemFree(full);
+            if (shrt) CoTaskMemFree(shrt);
+            if (app) CoTaskMemFree(app);
+            if (odd) CoTaskMemFree(odd);
+        }
         olv->Release();
     }
 

@@ -196,7 +196,9 @@ oldest dropped), the three names through `IDispatch`, and `Ctrl+Z` through
 `TranslateAccelerator`. The data object's contract details are checked as
 well: a format with `lindex` other than -1 is refused by `QueryGetData` and
 `GetData`, the `DAdvise` family answers `OLE_E_ADVISENOTSUPPORTED`, and
-`SetExtent`/`GetExtent` refuse another aspect and a zero size. A write of a
+`SetExtent`/`GetExtent` refuse another aspect and a zero size, and
+`GetUserType` answers `FULL` "GeoBoard Control", `SHORT`/`APPNAME`
+"GeoBoard", an unknown form the full name (finding 81). A write of a
 value the control already stores raises no `Change` event (the sink count stays
 put) and leaves `IsDirty` at `S_FALSE`; `DoVerb(OLEIVERB_OPEN)` answers
 `E_NOTIMPL`; `SetClientSite(NULL)` succeeds; a storage with no points stream
@@ -224,7 +226,7 @@ checked too: it takes the drag back and ends the gesture, so the next mouse
 move moves nothing (finding 62). The metafile picture format is requested and played back, too: it used to hang the caller (finding 69). IViewObject2::GetExtent is checked for the content size and for refusing an aspect it does not draw (finding 70). SetObjectRects is checked for clipping the window to the intersection with the clip rect and dropping the region again (finding 71). HasIntersection (id 17) is checked as TRUE on the default board, FALSE with E_X NaN when line CD misses the circle, TRUE again after the line is moved back, read through IDispatch as VT_BOOL with a put refused. Redo is checked too (0.42.0): an empty redo stack answers S_FALSE, Undo leaves the state it replaced available to Redo, two Redos walk back forward, Undo undoes a Redo, a new change discards the redo history, names 105/18 through IDispatch, and Ctrl+Y redoes while Ctrl+Shift+Z with nothing to redo goes to the host; Undo then Redo raise Change("undo") then Change("redo"). Every enumerator Next is checked for a zero-item fetch answering S_FALSE without advancing (finding 72). A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), SetObjects refuses an object that is not a GeoBoard (finding 73), and IDispatch refuses calls with the wrong argument count (finding 74), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (282 checks) and exits non-zero if any failed. It
+prints one line per check (288 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 

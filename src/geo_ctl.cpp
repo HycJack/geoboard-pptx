@@ -707,9 +707,19 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP Update() { note("Update"); Invalidate(); return S_OK; }
     STDMETHODIMP IsUpToDate() { return S_OK; }
     STDMETHODIMP GetUserClassID(CLSID *clsid) { if (!clsid) return E_POINTER; *clsid = CLSID_GeoBoard; return S_OK; }
-    STDMETHODIMP GetUserType(DWORD, LPOLESTR *type) {
+    STDMETHODIMP GetUserType(DWORD form, LPOLESTR *type) {
         if (!type) return E_POINTER;
-        const wchar_t *name = L"GeoBoard";
+        *type = NULL;
+        // The three USERCLASSTYPE forms name the same class for three different
+        // places in the user interface: the full name in the Insert Object
+        // list, the short one (at most 15 characters) in popup menus and the
+        // Links dialog, the application name in result text. Answering the
+        // class name for every form told a menu and a dialog the same thing
+        // (finding 81). The default handler keys the registry by the CLSID and
+        // the form and falls back to the lowest-numbered entry (the full name)
+        // when the form does not match, so an unknown form gets the full name.
+        const wchar_t *name = L"GeoBoard Control";
+        if (form == USERCLASSTYPE_SHORT || form == USERCLASSTYPE_APPNAME) name = L"GeoBoard";
         size_t n = (wcslen(name) + 1) * sizeof(wchar_t);
         *type = (LPOLESTR)CoTaskMemAlloc(n);
         if (!*type) return E_OUTOFMEMORY;
@@ -3107,7 +3117,10 @@ STDAPI DllRegisterServer() {
             CLSID_GeoBoard.Data4[6], CLSID_GeoBoard.Data4[7]);
     char path[512];
     sprintf(path, "Software\\Classes\\CLSID\\%s", clsid);
-    set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard");
+    // The class's user-type name, the same string GetUserType(USERCLASSTYPE_FULL)
+    // answers (finding 81): a host that reads the registry instead of asking the
+    // object shows the same name in its Insert Object list.
+    set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard Control");
     char sub[600];
     sprintf(sub, "%s\\InprocServer32", path);
     set_key(HKEY_CURRENT_USER, sub, NULL, dll);
@@ -3131,7 +3144,7 @@ STDAPI DllRegisterServer() {
     sprintf(sub, "%s\\TypeLib", path);
     set_key(HKEY_CURRENT_USER, sub, NULL, kLibID);
     sprintf(path, "Software\\Classes\\%s", kProgID);
-    set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard");
+    set_key(HKEY_CURRENT_USER, path, NULL, "GeoBoard Control");
     sprintf(sub, "%s\\CLSID", path);
     set_key(HKEY_CURRENT_USER, sub, NULL, clsid);
     // Register the type library so LoadTypeLib / the Object Browser can find it.

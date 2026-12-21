@@ -82,6 +82,11 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   created, so there is nothing to drag.
 - `GetMiscStatus` returns `0x20181`: `INSIDEOUT`, `ACTIVATEWHENVISIBLE`,
   `SETCLIENTSITEFIRST`, `RECOMPOSEONRESIZE`.
+- `GetUserType` answers the three `USERCLASSTYPE` forms differently: `FULL`
+  is "GeoBoard Control", `SHORT` (≤ 15 characters) and `APPNAME` are
+  "GeoBoard", and an unknown form falls back to the full name as the default
+  handler's registry lookup does (finding 81). The registry's class name is
+  the same full string.
 - `SetExtent`/`GetExtent` exchange **HIMETRIC** (0.01 mm) for
   `DVASPECT_CONTENT` only (other aspects answer `DV_E_DVASPECT`, a non-positive
   size `E_INVALIDARG`). The extent drives the EMF size (`pixel_size`: 64-bit math, capped at 8192 px a side so a `LONG_MAX` extent cannot overflow it, finding 53).

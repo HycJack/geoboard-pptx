@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.52.0 — 2026-12-22
+
+- `IOleObject::GetUserType` now honours `dwFormOfType` (finding 81):
+  `USERCLASSTYPE_FULL` answers "GeoBoard Control", `SHORT` and `APPNAME`
+  answer "GeoBoard", and an unknown form falls back to the full name the way
+  the default handler's registry lookup does.
+- The class's registry name (`CLSID\{…}` and `GeoBoard.Control` default
+  values) is "GeoBoard Control", in step with the full user type, so a host
+  that reads the registry shows the same name.
+- `tools\selftest.cpp` 282 → 288 checks, 0 failed (two fail against the
+  0.51.0 DLL: `288 checks, 2 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.51.0 — 2026-12-22
 
 - The property page is no longer clipped at the size it reports

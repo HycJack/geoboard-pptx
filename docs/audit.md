@@ -6,7 +6,33 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-80, newest first).
+the file (findings 20-81, newest first).
+
+## Fixed (user type name round)
+
+### 81. `IOleObject::GetUserType` ignored `dwFormOfType`
+
+`GetUserType` discarded its first parameter and answered `"GeoBoard"` for
+every form. The three `USERCLASSTYPE` forms exist for three different places
+in the user interface — the full name in an Insert Object list, a short name
+(at most 15 characters) for popup menus and the Links dialog, the name of the
+application servicing the class for result text — and the contract's own
+fallback is the *lowest-numbered* entry, i.e. the full name, for a form the
+registry has no entry for. A container that asked for the full name of the
+class was told the same string as the one the menu shows.
+
+- Fix: `FULL` answers `"GeoBoard Control"`, `SHORT` and `APPNAME` answer
+  `"GeoBoard"`, and an unknown form falls back to the full name (the default
+  handler's registry rule). The class's registry key keeps the same full name
+  (`Software\Classes\CLSID\{…}` and `Software\Classes\GeoBoard.Control`,
+  default values), so a host that reads the registry rather than calling the
+  object shows the same string in its Insert Object list.
+- Checked: `tools\selftest.cpp` (282 → 288 checks, 0 failed): the three forms
+  answer their strings, the short one is at most 15 characters, full and short
+  differ, an unknown form (99) gives the full name, and a null out pointer is
+  `E_POINTER`. Against the 0.51.0 DLL two fail (`288 checks, 2 failed`):
+  FULL answered `"GeoBoard"` and full == short. Smoke re-run: twenty-one checks
+  `True`.
 
 ## Fixed (property page layout round)
 
