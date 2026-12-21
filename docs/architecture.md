@@ -132,10 +132,21 @@ A click (or `WM_KEYDOWN` with Tab and Shift-Tab) selects a point into `m_sel`;
 `draw_board` rings the selection in the window only (the EMF passes `-1`).
 `WM_KEYDOWN` with an arrow moves the selected point by 0.1 world units (0.5
 with Shift held), dirties the control and raises `Change("point")` the same
-way an automation put does. `WM_GETDLGCODE` asks for arrows and Tab so the
-dialog manager does not swallow them. `+`/`-` zoom about the centre of the
-client area through `zoom_about`, `0` calls `reset_view()`, `R` calls
+way an automation put does. `WM_GETDLGCODE` returns `DLGC_WANTARROWS |
+DLGC_WANTTAB` only while a selection exists, so the dialog manager keeps its
+hands off them then and lets them go otherwise. `+`/`-` zoom about the centre
+of the client area through `zoom_about`, `0` calls `reset_view()`, `R` calls
 `reset_board()` and clears the selection, `Esc` clears the selection.
+
+Focus: a click on a point gives the control the focus (`SetFocus`); a click
+away from the points, `R` and `Esc` (with a selection) hand it back to the
+parent through `release_focus()`. A key the control does not use is reposted
+to the parent (`pass_key`), so the slide window still gets the show's keys.
+`IOleInPlaceActiveObject::TranslateAccelerator` calls `give_focus()` when it
+sees a keyboard message: reaching the control through the container's message
+loop means the keyboard is aimed at the control again. Without that, the
+container kept the focus after the first mouse activation and a posted key
+never arrived (PowerPoint's behaviour; verified with `GetGUIThreadInfo`).
 
 ## Files
 

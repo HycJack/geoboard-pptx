@@ -210,6 +210,32 @@ failure there makes the container report the save as failed while closing.
 - Checked: `selftest.exe` — `IsDirty() == S_OK` after a change, `Save(NULL)`
   succeeds and `IsDirty() == S_FALSE` afterwards.
 
+## Fixed (focus round)
+
+### 24. The keyboard keys could not work, and could not get out of the way
+
+The arrow-key round called `SetFocus` on `WM_LBUTTONDOWN` and asked
+`WM_GETDLGCODE` for arrows unconditionally. In a slide show PowerPoint's slide
+window keeps the focus after the mouse activation, so a key the user pressed
+went to the slide, not to the control; and the control never had a way to give
+the keyboard back once it had it, so the show's own keys (next slide, Esc to
+end) would stop working after a look at the board.
+
+- Fix: the click that starts a drag takes the focus; a click away from the
+  points, `R` and `Esc` (when a selection exists) give it back to the parent
+  window (`release_focus`); keys the control does not use are reposted to the
+  parent (`pass_key`); `WM_GETDLGCODE` asks for arrows and Tab only while
+  `m_sel >= 0`; `TranslateAccelerator` sees a keyboard message through the
+  container's loop and calls `give_focus`, which takes the focus back for the
+  next key.
+- Checked: `selftest.exe` (56 checks, 0 failed), `scripts\smoke-test.ps1`
+  again (click A, three Right → `A_X = -1.3`; `+` twice → `Zoom = 1.44`; `R`
+  → `A_X = -1.6`; all three saved storages matched), and a
+  `GetGUIThreadInfo` probe in a slide show: `focus=parent` before any click,
+  `focus=control` after a click on A, `focus=parent` after `R` and after an
+  empty click, `focus=control` after clicking A again. A captured frame
+  shows the orange selection ring on A.
+
 ## Fixed (data-object round)
 
 ### 23. The data object refused to say what formats it serves

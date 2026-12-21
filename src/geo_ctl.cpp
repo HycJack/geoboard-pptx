@@ -851,8 +851,15 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP ReactivateAndUndo() { return E_NOTIMPL; }
 
-    // IOleInPlaceActiveObject
-    STDMETHODIMP TranslateAccelerator(LPMSG) { return S_FALSE; }
+    // IOleInPlaceActiveObject: a key that reached the control through the
+    // container's message loop means the keyboard is aimed at the control
+    // again, so it takes the focus back (and the keys work from then on).
+    STDMETHODIMP TranslateAccelerator(LPMSG msg) {
+        if (msg && (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN ||
+                    msg->message == WM_CHAR || msg->message == WM_SYSCHAR))
+            give_focus();
+        return S_FALSE;
+    }
     STDMETHODIMP OnFrameWindowActivate(BOOL) { return S_OK; }
     STDMETHODIMP OnDocWindowActivate(BOOL) { return S_OK; }
     STDMETHODIMP ResizeBorder(LPCRECT, IOleInPlaceUIWindow *, BOOL) { return S_OK; }
@@ -1134,6 +1141,28 @@ class GeoCtl : public IOleObject,
 
     void Invalidate() {
         if (m_hwnd) InvalidateRect(m_hwnd, NULL, FALSE);
+    }
+
+    // Give the keyboard back to the container: focus returns to the window
+    // that hosts the control, so the host's own keys (next slide, Esc to end
+    // the show) work again instead of reaching a control that ignores them.
+    void release_focus() {
+        if (m_hwnd && GetFocus() == m_hwnd) {
+            HWND parent = GetParent(m_hwnd);
+            if (parent) SetFocus(parent);
+        }
+    }
+    // A key the control does not use goes to the host window; while the
+    // control has the focus the host would otherwise never see it.
+    void pass_key(UINT msg, WPARAM wp, LPARAM lp) {
+        HWND parent = m_hwnd ? GetParent(m_hwnd) : NULL;
+        if (parent) PostMessageA(parent, msg, wp, lp);
+    }
+    // The slide window takes the focus back after a mouse activation; a key
+    // that reaches the control through the container's accelerator loop means
+    // the user is now driving the control, so it takes the focus again.
+    void give_focus() {
+        if (m_hwnd && GetFocus() != m_hwnd) SetFocus(m_hwnd);
     }
 
     void client_size(int *w, int *h) const {
@@ -1520,7 +1549,8 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             if (dx * dx + dy * dy < 12 * 12) { m_drag = i; break; }
         }
         m_sel = m_drag;   // a click selects the point under the cursor
-        SetFocus(m_hwnd);
+        if (m_drag >= 0) SetFocus(m_hwnd);
+        else release_focus();   // an empty click gives the keys back to the host
         InvalidateRect(m_hwnd, NULL, FALSE);
         if (m_drag >= 0) {
             char buf[64];
@@ -1596,15 +1626,21 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (m_pan) { m_pan = 0; changed_view(); }
         return 0;
     // The arrow keys move the selected point; Tab moves the selection on.
+    // Only a control that holds a selection asks the dialog manager for them;
+    // otherwise they belong to the host (next slide in a slide show).
     case WM_GETDLGCODE:
-        return DLGC_WANTARROWS | DLGC_WANTTAB;
+        return m_sel >= 0 ? (DLGC_WANTARROWS | DLGC_WANTTAB) : 0;
     case WM_KEYDOWN: {
         double step = (GetKeyState(VK_SHIFT) & 0x8000) ? 0.5 : 0.1;
         switch (wp) {
-        case VK_LEFT:  nudge_sel(-step, 0); return 0;
-        case VK_RIGHT: nudge_sel(step, 0); return 0;
-        case VK_UP:    nudge_sel(0, step); return 0;
-        case VK_DOWN:  nudge_sel(0, -step); return 0;
+        case VK_LEFT:
+        case VK_RIGHT:
+        case VK_UP:
+        case VK_DOWN:
+            if (m_sel < 0) { pass_key(msg, wp, lp); return 0; }
+            nudge_sel(wp == VK_LEFT ? -step : wp == VK_RIGHT ? step : 0,
+                      wp == VK_UP ? step : wp == VK_DOWN ? -step : 0);
+            return 0;
         case VK_TAB:
             m_sel = (GetKeyState(VK_SHIFT) & 0x8000) ? (m_sel <= 0 ? 3 : m_sel - 1)
                                                      : (m_sel + 1) % 4;
@@ -1631,14 +1667,18 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         case 'R':
             reset_board();
             m_sel = -1;
+            release_focus();
             InvalidateRect(m_hwnd, NULL, FALSE);
             return 0;
         case VK_ESCAPE:
+            if (m_sel < 0) { pass_key(msg, wp, lp); return 0; }
             m_sel = -1;
+            release_focus();
             InvalidateRect(m_hwnd, NULL, FALSE);
             return 0;
         }
-        return DefWindowProcA(m_hwnd, msg, wp, lp);
+        pass_key(msg, wp, lp);
+        return 0;
     }
     case WM_SETCURSOR: {
         if (LOWORD(lp) != HTCLIENT) return DefWindowProcA(m_hwnd, msg, wp, lp);

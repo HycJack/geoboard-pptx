@@ -54,6 +54,10 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - Click a point and the arrow keys move it (0.1 world units, 0.5 with Shift;
   Tab moves the selection); the selected point is ringed. `+`/`-` zoom, `0`
   resets the view, `R` resets the construction, `Esc` drops the selection.
+  The keys belong to the control while it has the focus (a click on a point
+  gives it the focus; `R`, `Esc` and an empty click hand it back), and any
+  key the control does not use is passed on to the slide window, so the
+  show's own keys (next slide, Esc to end) still work.
 - The four points are stored in the presentation (`IPersistStorage`), so a
   saved deck reopens with the dragged construction.
 - Outside a slide show, PowerPoint shows the control as a still picture (an EMF
@@ -139,6 +143,9 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   that value (`scripts\smoke-test.ps1` prints it). The same script then
   posts `+` twice and `R` and finds `Zoom = 1.44` and `A_X = -1.6` in the
   decks saved after each step.
+- Focus in a slide show (read with `GetGUIThreadInfo`): the parent slide
+  window has the focus before any click; a click on A gives it to the control,
+  `R` and an empty click give it back, and a click on A again takes it again.
 - In Normal view, single and double clicks do not call `DoVerb`; in a slide
   show PowerPoint calls `DoVerb(-5)` and creates the control window.
 - `tools\selftest.exe`: 56 checks, 0 failed — direct interface, `IDispatch`

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 — 2026-12-21
+
+- Focus: in a slide show a click on a point takes the keyboard focus for the
+  control, an empty click / `R` / `Esc` (with a selection) gives it back to
+  the slide window, keys the control does not use are reposted to the parent,
+  and `TranslateAccelerator` takes the focus back when a key reaches the
+  control through the container's message loop. `WM_GETDLGCODE` asks for
+  arrows and Tab only while a point is selected.
+
 ## 0.7.0 — 2026-12-21
 
 - `IDataObject::EnumFormatEtc(DATADIR_GET)` now lists the two formats
