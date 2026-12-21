@@ -1894,6 +1894,23 @@ int main(void) {
             check(SUCCEEDED(sr) && cr.right - cr.left == 300 && cr.bottom - cr.top == 200 &&
                   org.x == 10 && org.y == 20,
                   "SetObjectRects moves and sizes the control window inside the site's window");
+            // A container may clip the object: the window keeps the position
+            // rect and its region is the intersection with the clip rect
+            // (finding 71). The region is in window coordinates.
+            HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+            RECT cliprc = { 60, 60, 160, 140 };
+            HRESULT sc = ipo->SetObjectRects(&nr, &cliprc);
+            int rtype = (wnd && rgn) ? GetWindowRgn(wnd, rgn) : ERROR;
+            RECT rbox = { -1, -1, -1, -1 };
+            if (rtype == SIMPLEREGION) GetRgnBox(rgn, &rbox);
+            check(SUCCEEDED(sc) && rtype == SIMPLEREGION && rbox.left == 50 && rbox.top == 40 &&
+                  rbox.right == 150 && rbox.bottom == 120,
+                  "SetObjectRects clips the control window to the intersection with the clip rect");
+            sc = ipo->SetObjectRects(&nr, &nr);
+            rtype = (wnd && rgn) ? GetWindowRgn(wnd, rgn) : RGN_ERROR;
+            check(SUCCEEDED(sc) && rtype == ERROR,
+                  "SetObjectRects drops the clip region when the clip covers the position rect");
+            if (rgn) DeleteObject(rgn);
             check(ipo->SetObjectRects(NULL, NULL) == E_POINTER,
                   "SetObjectRects refuses a null position");
             h = act->SetClientSite(site);

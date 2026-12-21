@@ -6,7 +6,39 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-70, newest first).
+the file (findings 20-71, newest first).
+
+## Fixed (object rects round)
+
+### 71. SetObjectRects ignored the clip rectangle
+
+`IOleInPlaceObject::SetObjectRects` took the position rectangle and dropped
+the clip rectangle on the floor. The OLE contract says the object must size
+its in-place window to the intersection of the two (and the SDK remarks that
+the clip rect may change while the position rect does not), and PowerPoint
+uses that for its own slide-show overlays: the window was made the full
+position rect, so it could draw outside the visible part the container
+asked for.
+
+- Fix: the window keeps the position rectangle — the picture and the
+  pointer-to-world mapping stay in its coordinates — and its region is set
+  to the clip intersection in window coordinates (`CreateRectRgn` +
+  `SetWindowRgn`). A clip that covers the position rectangle, or no clip at
+  all, drops the region (`SetWindowRgn(m_hwnd, NULL, TRUE)`) so a later
+  unclipped rect is not left clipped.
+- Checked: `tools\selftest.cpp`, the in-place block:
+  `SetObjectRects clips the control window to the intersection with the clip
+  rect` (position (10,20)-(310,220), clip (60,60)-(160,140) → the window's
+  region is the rectangle (50,40)-(150,120) in window coordinates) and
+  `SetObjectRects drops the clip region when the clip covers the position
+  rect` (region `ERROR` again). The first **fails without the fix**
+  (`228 checks, 1 failed`); with it `228 checks, 0 failed` (was 226).
+  `scripts\smoke-test.ps1` re-run: all twenty-one checks `True`.
+- Also this round: the local `HGLOBAL h` the 0.38.0 fix introduced inside
+  `GetData` shadowed the block's `int h` (MSVC `/analyze` C6246); renamed to
+  `hg`. The IDL comment on `Zoom` said "clamped by the control" while the
+  code refuses out-of-range values (`E_INVALIDARG` / `DISP_E_BADPARAMCOUNT`);
+  the comment now says "must be in [0.25, 8] (a value outside is refused)".
 
 ## Fixed (view extent round)
 

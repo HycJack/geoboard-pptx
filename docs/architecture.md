@@ -67,6 +67,9 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   crashed the second activation (`RPC_E_SERVERFAULT`, stack overflow).
   Activation tells the site in OLE's order: `OnInPlaceActivate` (and takes it
   back with `OnInPlaceDeactivate` when the window cannot be created),
+  `SetObjectRects` keeps the position rectangle on the window and sets its
+  region to the intersection with the clip rectangle (a clip that covers it
+  drops the region again, finding 71),
   `OnUIActivate` before `IOleInPlaceFrame::SetActiveObject`, and
   `UIDeactivate` reports `OnUIDeactivate` after dropping the frame's active
   object. If a container answers `OnUIDeactivate` by deactivating the object

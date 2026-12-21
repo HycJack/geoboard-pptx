@@ -1488,8 +1488,30 @@ class GeoCtl : public IOleObject,
         note("SetObjectRects");
         if (!pos) return E_POINTER;
         m_rect = *pos;
-        if (m_hwnd) SetWindowPos(m_hwnd, NULL, pos->left, pos->top, pos->right - pos->left,
-                                 pos->bottom - pos->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (m_hwnd) {
+            SetWindowPos(m_hwnd, NULL, pos->left, pos->top, pos->right - pos->left,
+                         pos->bottom - pos->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            // The container may show only the part of the object's rectangle
+            // that lies inside lprcClipRect (a partly covered or scrolling
+            // container). The window keeps the position rect, so the picture
+            // and the pointer mapping stay in its coordinates, and its region
+            // is the intersection: the rest is clipped away instead of being
+            // drawn over the host (finding 71). A clip that covers the
+            // position rect, or no clip at all, drops the region again.
+            RECT inter = { 0, 0, 0, 0 };
+            bool clipped = clip && IntersectRect(&inter, pos, clip) &&
+                           !EqualRect(&inter, pos);
+            if (!clipped) {
+                SetWindowRgn(m_hwnd, NULL, TRUE);
+            } else {
+                RECT rel = { inter.left - pos->left, inter.top - pos->top,
+                             inter.right - pos->left, inter.bottom - pos->top };
+                if (rel.right < rel.left) rel.right = rel.left;
+                if (rel.bottom < rel.top) rel.bottom = rel.top;
+                HRGN rgn = CreateRectRgn(rel.left, rel.top, rel.right, rel.bottom);
+                if (rgn && !SetWindowRgn(m_hwnd, rgn, TRUE)) DeleteObject(rgn);
+            }
+        }
         Invalidate();
         return S_OK;
     }
@@ -1782,15 +1804,15 @@ class GeoCtl : public IOleObject,
                 // with GMEM_MOVEABLE) overwrote the block header and corrupted
                 // the heap on the GlobalFree: the first caller that asked for
                 // the metafile picture hung in the allocator (finding 69).
-                HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
-                BYTE *buf = h ? (BYTE *)GlobalLock(h) : NULL;
+                HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
+                BYTE *buf = hg ? (BYTE *)GlobalLock(hg) : NULL;
                 if (buf) {
                     // The WMF bits go straight into an HMETAFILE for METAFILEPICT.
                     GetWinMetaFileBits(emf, bytes, buf, MM_ANISOTROPIC, ref);
                     hmf = SetMetaFileBitsEx(bytes, buf);
-                    GlobalUnlock(h);
+                    GlobalUnlock(hg);
                 }
-                if (h) GlobalFree(h);
+                if (hg) GlobalFree(hg);
             }
             ReleaseDC(NULL, ref);
             DeleteEnhMetaFile(emf);

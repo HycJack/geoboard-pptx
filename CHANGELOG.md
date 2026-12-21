@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.40.0 — 2026-12-22
+
+- `IOleInPlaceObject::SetObjectRects` now clips the control window to the
+  intersection of the position and clip rectangles (finding 71): the clip
+  rectangle was ignored, so the in-place window was the full position rect
+  and could draw outside the visible part the container asked for. The
+  window keeps the position rect; its region is the intersection, and a clip
+  that covers it (or none) drops the region again.
+- `tools\selftest.cpp` 226 → 228 checks, 0 failed (the clip check fails
+  without the fix); `scripts\smoke-test.ps1` re-run: all twenty-one checks
+  `True`.
+- Housekeeping: the local `HGLOBAL` in `GetData` renamed from `h` to `hg`
+  (it shadowed the block's `int h`; MSVC `/analyze` C6246), and the IDL
+  comment on `Zoom` now says out-of-range values are refused rather than
+  clamped, which is what the code does.
+
 ## 0.39.0 — 2026-12-22
 
 - `IViewObject2::GetExtent` now refuses any aspect but `DVASPECT_CONTENT`
