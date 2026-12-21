@@ -20,10 +20,14 @@
 //   7. undo: every change to the construction, the view or the grid is one
 //      undo step (a put of the value already there is none), 32 steps deep,
 //      through the interface, through IDispatch (CanUndo 16, Undo 102) and
-//      with Ctrl+Z through TranslateAccelerator.
+//      with Ctrl+Z through TranslateAccelerator;
+//   8. the OLE contract details: QueryGetData/GetData refuse lindex other
+//      than -1 and aspects other than content, the DAdvise family answers
+//      OLE_E_ADVISENOTSUPPORTED, SetExtent/GetExtent take only a content
+//      aspect and only a positive size.
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
-//   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
+//   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
 // Run:
 //   selftest.exe
 // Exit code 0 means every check passed.
@@ -720,7 +724,54 @@ int main(void) {
               "GetCanonicalFormatEtc returns the same format with ptd cleared");
         check(d2->GetCanonicalFormatEtc(&withptd, &canon) == DATA_S_SAMEFORMATETC && canon.ptd == NULL,
               "GetCanonicalFormatEtc reports DATA_S_SAMEFORMATETC when a device was given");
+        // The OLE contract details: only lindex -1 is the picture, another
+        // index is refused by QueryGetData and GetData alike; a data-advise
+        // request gets OLE_E_ADVISENOTSUPPORTED, not a generic E_NOTIMPL;
+        // the other aspects are refused by QueryGetData.
+        FORMATETC indexed = emf;
+        indexed.lindex = 0;
+        STGMEDIUM sm;
+        ZeroMemory(&sm, sizeof sm);
+        check(d2->QueryGetData(&indexed) == DV_E_FORMATETC &&
+              d2->GetData(&indexed, &sm) == DV_E_FORMATETC && sm.tymed == 0,
+              "QueryGetData and GetData refuse a format with lindex other than -1");
+        DWORD cookie = 0;
+        check(d2->DAdvise(&emf, 0, NULL, &cookie) == OLE_E_ADVISENOTSUPPORTED &&
+              d2->DUnadvise(1) == OLE_E_ADVISENOTSUPPORTED &&
+              d2->EnumDAdvise(NULL) == OLE_E_ADVISENOTSUPPORTED,
+              "the data-advise family answers OLE_E_ADVISENOTSUPPORTED");
+        FORMATETC printed = emf;
+        printed.dwAspect = DVASPECT_DOCPRINT;
+        check(d2->QueryGetData(&printed) == DV_E_DVASPECT,
+              "QueryGetData refuses an aspect other than content");
         d2->Release();
+    }
+
+    // SetExtent / GetExtent: HIMETRIC, and only the content aspect has a size.
+    IOleObject *ole = NULL;
+    hr = board->QueryInterface(IID_IOleObject, (void **)&ole);
+    if (SUCCEEDED(hr) && ole) {
+        SIZEL sz = { 0, 0 };
+        hr = ole->GetExtent(DVASPECT_CONTENT, &sz);
+        check(SUCCEEDED(hr) && sz.cx > 0 && sz.cy > 0, "GetExtent returns a content size");
+        SIZEL want = { 1693, 1270 };
+        hr = ole->SetExtent(DVASPECT_CONTENT, &want);
+        SIZEL back = { 0, 0 };
+        check(SUCCEEDED(hr) && SUCCEEDED(ole->GetExtent(DVASPECT_CONTENT, &back)) &&
+              back.cx == 1693 && back.cy == 1270,
+              "SetExtent then GetExtent round-trips the size");
+        SIZEL before = back;
+        SIZEL untouched = { 0, 0 };
+        check(ole->SetExtent(DVASPECT_DOCPRINT, &want) == DV_E_DVASPECT &&
+              ole->GetExtent(DVASPECT_DOCPRINT, &untouched) == DV_E_DVASPECT &&
+              untouched.cx == 0,
+              "SetExtent and GetExtent refuse an aspect other than content");
+        SIZEL zero = { 0, 0 };
+        check(ole->SetExtent(DVASPECT_CONTENT, &zero) == E_INVALIDARG &&
+              SUCCEEDED(ole->GetExtent(DVASPECT_CONTENT, &back)) &&
+              back.cx == before.cx && back.cy == before.cy,
+              "SetExtent refuses a zero size and keeps the old one");
+        ole->Release();
     }
 
     board->Release();

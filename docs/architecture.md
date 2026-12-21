@@ -51,9 +51,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 - `IDataObject::EnumFormatEtc(DATADIR_GET)` lists those two formats (EMF
   first), `GetCanonicalFormatEtc` returns the requested format with `ptd`
   cleared (`S_OK`, or `DATA_S_SAMEFORMATETC` when a device was given), and
-  `QueryGetData` accepts exactly what `GetData` serves. `SetData`,
-  `GetDataHere`, the `DAdvise` family and `EnumFormatEtc(DATADIR_SET)` remain
-  `E_NOTIMPL`.
+  `QueryGetData` accepts exactly what `GetData` serves: `DVASPECT_CONTENT`,
+  `lindex = -1` and the format's TYMED. `SetData`, `GetDataHere` and
+  `EnumFormatEtc(DATADIR_SET)` remain `E_NOTIMPL`; the `DAdvise` family
+  answers `OLE_E_ADVISENOTSUPPORTED`.
 - In a slide show PowerPoint calls `DoVerb(-5)` (`OLEIVERB_INPLACEACTIVATE`),
   which activates in place through `IOleInPlaceSite::GetWindowContext`. Its
   clip rect and `OLEINPLACEFRAMEINFO` are required out parameters; NULL there
@@ -62,8 +63,9 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   created, so there is nothing to drag.
 - `GetMiscStatus` returns `0x20181`: `INSIDEOUT`, `ACTIVATEWHENVISIBLE`,
   `SETCLIENTSITEFIRST`, `RECOMPOSEONRESIZE`.
-- `SetExtent`/`GetExtent` exchange **HIMETRIC** (0.01 mm). The extent drives
-  the EMF size (`pixel_size`).
+- `SetExtent`/`GetExtent` exchange **HIMETRIC** (0.01 mm) for
+  `DVASPECT_CONTENT` only (other aspects answer `DV_E_DVASPECT`, a non-positive
+  size `E_INVALIDARG`). The extent drives the EMF size (`pixel_size`).
 
 ## Automation and events
 

@@ -524,6 +524,11 @@ class GeoCtl : public IOleObject,
             note(buf);
         }
         if (!size) return E_POINTER;
+        // The control has one presentation, so only DVASPECT_CONTENT has a
+        // size; the OLE contract says the other aspects are refused with
+        // DV_E_DVASPECT rather than silently accepted (selftest checks it).
+        if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
+        if (size->cx <= 0 || size->cy <= 0) return E_INVALIDARG;
         m_extent = *size;
         if (m_hwnd) {
             int w = 0, h = 0;
@@ -533,9 +538,10 @@ class GeoCtl : public IOleObject,
         Invalidate();
         return S_OK;
     }
-    STDMETHODIMP GetExtent(DWORD, SIZEL *size) {
+    STDMETHODIMP GetExtent(DWORD aspect, SIZEL *size) {
         note("GetExtent");
         if (!size) return E_POINTER;
+        if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
         *size = m_extent;
         return S_OK;
     }
@@ -1224,6 +1230,10 @@ class GeoCtl : public IOleObject,
             note(buf);
         }
         if (fmt->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
+        // There is one datum (the picture of the board): any lindex but -1
+        // names something the control cannot supply, and the OLE contract
+        // asks for DV_E_FORMATETC rather than a copy of the same picture.
+        if (fmt->lindex != -1) return DV_E_FORMATETC;
         int w, h;
         pixel_size(&w, &h);
         if (fmt->cfFormat == CF_ENHMETAFILE && (fmt->tymed & TYMED_ENHMF)) {
@@ -1277,6 +1287,7 @@ class GeoCtl : public IOleObject,
             note(buf);
         }
         if (fmt->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
+        if (fmt->lindex != -1) return DV_E_FORMATETC;
         if ((fmt->cfFormat == CF_ENHMETAFILE && (fmt->tymed & TYMED_ENHMF)) ||
             (fmt->cfFormat == CF_METAFILEPICT && (fmt->tymed & TYMED_MFPICT)))
             return S_OK;
@@ -1301,9 +1312,15 @@ class GeoCtl : public IOleObject,
         *out = e;
         return S_OK;
     }
-    STDMETHODIMP DAdvise(FORMATETC *, DWORD, IAdviseSink *, DWORD *) { return E_NOTIMPL; }
-    STDMETHODIMP DUnadvise(DWORD) { return E_NOTIMPL; }
-    STDMETHODIMP EnumDAdvise(IEnumSTATDATA **out) { if (out) *out = NULL; return E_NOTIMPL; }
+    // The data-advise family is not supported: OLE's own answer for that is
+    // OLE_E_ADVISENOTSUPPORTED (not E_NOTIMPL), which is what a container
+    // testing for it looks for.
+    STDMETHODIMP DAdvise(FORMATETC *, DWORD, IAdviseSink *, DWORD *) { return OLE_E_ADVISENOTSUPPORTED; }
+    STDMETHODIMP DUnadvise(DWORD) { return OLE_E_ADVISENOTSUPPORTED; }
+    STDMETHODIMP EnumDAdvise(IEnumSTATDATA **out) {
+        if (out) *out = NULL;
+        return OLE_E_ADVISENOTSUPPORTED;
+    }
 
   public:
     ~GeoCtl();

@@ -157,8 +157,11 @@ too: an empty stack (`CanUndo` false, `Undo` returns `S_FALSE`), a write of
 the value already stored saving nothing, `Undo` restoring a coordinate, the
 grid and the view one at a time, `Reset` undone, the depth (32 states, the
 oldest dropped), the three names through `IDispatch`, and `Ctrl+Z` through
-`TranslateAccelerator`. It prints one line per check (86 checks) and exits
-non-zero if any failed.
+`TranslateAccelerator`. The data object's contract details are checked as
+well: a format with `lindex` other than -1 is refused by `QueryGetData` and
+`GetData`, the `DAdvise` family answers `OLE_E_ADVISENOTSUPPORTED`, and
+`SetExtent`/`GetExtent` refuse another aspect and a zero size. It prints one
+line per check (93 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

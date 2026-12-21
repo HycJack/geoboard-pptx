@@ -6,7 +6,57 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-31, newest first).
+the file (findings 20-34, newest first).
+
+## Fixed (protocol round)
+
+### 34. The data-advise family answered E_NOTIMPL
+
+`IDataObject::DAdvise`, `DUnadvise` and `EnumDAdvise` returned `E_NOTIMPL`.
+OLE defines `OLE_E_ADVISENOTSUPPORTED` for a data object that does not offer
+data-change advice, and a container testing for that code (or passing the
+result on to its own caller) saw a generic "not implemented" instead of the
+documented answer.
+
+- Fix: the three methods answer `OLE_E_ADVISENOTSUPPORTED`; `EnumDAdvise`
+  still clears its out parameter first.
+- Checked: `tools\selftest.cpp` calls all three and gets
+  `OLE_E_ADVISENOTSUPPORTED` (`the data-advise family answers
+  OLE_E_ADVISENOTSUPPORTED`).
+
+### 33. lindex was ignored, so every index was "the picture"
+
+`GetData` and `QueryGetData` checked the clipboard format, the aspect and the
+TYMED but not `FORMATETC::lindex`. The self test's format enumeration lists
+`lindex = -1`, and the control serves exactly one datum (the picture of the
+board), but a request for `lindex = 0` was answered the same way. OLE's
+contract says a data object returns `DV_E_FORMATETC` for an index it does not
+hold.
+
+- Fix: both methods refuse `lindex != -1` with `DV_E_FORMATETC`.
+- Checked: `tools\selftest.cpp` — `QueryGetData and GetData refuse a format
+  with lindex other than -1` (and the storage medium stays untouched, `tymed`
+  0).
+
+### 32. SetExtent/GetExtent took and returned a size for any aspect
+
+`GetExtent` returned the stored size and `SetExtent` stored whatever it was
+given, regardless of `dwAspect` and of the values. OLE says only
+`DVASPECT_CONTENT` has a size (the other aspects answer `DV_E_DVASPECT`), and
+a zero or negative extent is not a size: `pixel_size` quietly drew at the
+default 560x360 while the extent the host held was 0, so the picture and the
+shape's extent disagreed.
+
+- Fix: `SetExtent`/`GetExtent` refuse any aspect other than `DVASPECT_CONTENT`
+  with `DV_E_DVASPECT`, and `SetExtent` refuses a non-positive `cx`/`cy` with
+  `E_INVALIDARG`, keeping the old extent.
+- Checked: `tools\selftest.cpp` — `GetExtent returns a content size`, `SetExtent
+  then GetExtent round-trips the size` (1693 x 1270), `SetExtent and GetExtent
+  refuse an aspect other than content`, `SetExtent refuses a zero size and
+  keeps the old one`. `scripts\smoke-test.ps1` re-run against the new build:
+  all fourteen saved-storage checks still `True`, so PowerPoint's own
+  activation still goes through (it never asked for another aspect).
+- Round summary: `tools\selftest.exe` → `93 checks, 0 failed` (was 86).
 
 ## Fixed (undo round 2)
 

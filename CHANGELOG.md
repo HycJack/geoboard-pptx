@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0 — 2026-12-21
+
+- `IDataObject::DAdvise`/`DUnadvise`/`EnumDAdvise` answer
+  `OLE_E_ADVISENOTSUPPORTED` (the OLE answer for a data object without data
+  advice) instead of `E_NOTIMPL` (finding 34).
+- `IDataObject::GetData` and `QueryGetData` refuse a `FORMATETC::lindex` other
+  than -1 with `DV_E_FORMATETC`; the control serves one datum (finding 33).
+- `IOleObject::SetExtent`/`GetExtent` refuse an aspect other than
+  `DVASPECT_CONTENT` with `DV_E_DVASPECT`, and `SetExtent` refuses a zero or
+  negative size with `E_INVALIDARG` and keeps the old extent (finding 32).
+- `tools\selftest.cpp` 86 → 93 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: every saved-storage check still `True`.
+
 ## 0.12.0 — 2026-12-21
 
 - Undo: the control keeps the last 32 states it replaced (the four points, the
