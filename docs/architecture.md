@@ -77,10 +77,15 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   `E_NOTIMPL` (the control has no separate-window activation); the other verbs
   answer `S_OK`.
 - `IViewObject2` serves `DVASPECT_CONTENT` only: `Draw` refuses another aspect
-  (`DV_E_DVASPECT`), `SetAdvise` keeps the aspect and the `advf` flags and
-  refuses another aspect, `GetAdvise` reports them, `ADVF_PRIMEFIRST` fires
-  `OnViewChange` at once and `ADVF_ONLYONCE` drops the sink after the first
-  change (`notify_view_change`).
+  (`DV_E_DVASPECT`) and a null `hdc`/`bounds` (`E_POINTER`), `SetAdvise` keeps
+  the aspect and the `advf` flags and refuses another aspect, `GetAdvise`
+  reports them, `ADVF_PRIMEFIRST` fires `OnViewChange` at once and
+  `ADVF_ONLYONCE` drops the sink after the first change
+  (`notify_view_change`).
+- `IOleControl::FreezeEvents` suppresses the `Change` events while it is
+  frozen (nested count, `m_frozen`); the view advice and `SaveObject` are not
+  control events and still run. `OnMnemonic` answers `S_FALSE`: the control has
+  no mnemonics. `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` clears the undo history.
 
 ## Automation and events
 

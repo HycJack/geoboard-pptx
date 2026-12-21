@@ -176,8 +176,12 @@ and one with a `NaN` point both load the default construction; `InitNew` puts
 a used object back in its initial state; and view advice: `SetAdvise` refuses
 another aspect, `GetAdvise` reports the aspect, the flags and the sink that
 were set, a change calls `OnViewChange(DVASPECT_CONTENT)`, `ADVF_PRIMEFIRST`
-fires at once and `ADVF_ONLYONCE` ends the advice after the first change. It
-prints one line per check (111 checks) and exits non-zero if any failed.
+fires at once and `ADVF_ONLYONCE` ends the advice after the first change.
+`FreezeEvents(TRUE)` stops `Change` events until `FreezeEvents(FALSE)`;
+`OnMnemonic` answers `S_FALSE`; `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` drops the
+undo history; `Draw` refuses a null `hdc` or `bounds` with `E_POINTER` and
+another aspect with `DV_E_DVASPECT`. It
+prints one line per check (119 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib

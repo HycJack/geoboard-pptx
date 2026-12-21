@@ -511,6 +511,12 @@ class GeoCtl : public IOleObject,
             // is better than S_OK, which leaves a host believing the verb
             // worked (the Windows SDK has no OLE_E_NOT_SUPPORTED to return).
             return E_NOTIMPL;
+        case OLEIVERB_DISCARDUNDOSTATE:
+            // The container is about to save the object and asks it to drop its
+            // undo state; the history lives in the control, so this is where it
+            // goes (finding 47).
+            m_undoN = 0;
+            return S_OK;
         }
         return S_OK;
     }
@@ -579,9 +585,15 @@ class GeoCtl : public IOleObject,
         info->dwFlags = 0;
         return S_OK;
     }
-    STDMETHODIMP OnMnemonic(MSG *) { return S_OK; }
+    STDMETHODIMP OnMnemonic(MSG *) { return S_FALSE; }   // the control has no mnemonics
     STDMETHODIMP OnAmbientPropertyChange(DISPID) { return S_OK; }
-    STDMETHODIMP FreezeEvents(BOOL) { return S_OK; }
+    STDMETHODIMP FreezeEvents(BOOL freeze) {
+        // IOleControl::FreezeEvents: while the container is initializing (or
+        // otherwise busy) the control must not fire its events; the calls nest.
+        if (freeze) ++m_frozen;
+        else if (m_frozen > 0) --m_frozen;
+        return S_OK;
+    }
 
     // IDispatch: the free points are read/write doubles (A_X ... D_Y), E and the
     // radius are read-only, and Reset() restores the starting construction.
@@ -1113,7 +1125,8 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP Draw(DWORD aspect, LONG, void *, DVTARGETDEVICE *, HDC, HDC hdc, LPCRECTL bounds,
                       LPCRECTL, BOOL(STDMETHODCALLTYPE *)(ULONG_PTR), ULONG_PTR) {
         note("Draw");
-        if (aspect != DVASPECT_CONTENT || !bounds) return DV_E_DVASPECT;
+        if (!hdc || !bounds) return E_POINTER;
+        if (aspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
         RECT rc = { (LONG)bounds->left, (LONG)bounds->top, (LONG)bounds->right, (LONG)bounds->bottom };
         RenderToDC(hdc, &rc);
         return S_OK;
@@ -1533,10 +1546,13 @@ class GeoCtl : public IOleObject,
     }
 
     void RenderToDC(HDC target, const RECT *rc) {
+        if (!target || !rc) return;
         int w = rc->right - rc->left, h = rc->bottom - rc->top;
         if (w <= 0 || h <= 0) return;
         HDC mem = CreateCompatibleDC(target);
+        if (!mem) return;
         HBITMAP bmp = CreateCompatibleBitmap(target, w, h);
+        if (!bmp) { DeleteDC(mem); return; }
         HGDIOBJ old = SelectObject(mem, bmp);
         draw_board(m_board, m_view, m_sel, m_snap, mem, w, h);
         BitBlt(target, rc->left, rc->top, w, h, mem, 0, 0, SRCCOPY);
@@ -1571,6 +1587,7 @@ class GeoCtl : public IOleObject,
     bool m_panPushed = false;
     BOOL m_restoreFocus = FALSE;  // the window had the focus when it was deactivated
     IAdviseSink *m_advise = NULL;
+    int m_frozen = 0;   // IOleControl::FreezeEvents depth
     DWORD m_adviseAspect = DVASPECT_CONTENT;  // what SetAdvise was given
     DWORD m_adviseAdvf = 0;
     ITypeInfo *m_typeInfo;
@@ -1848,6 +1865,7 @@ STDMETHODIMP GeoCtl::EnumConnectionPoints(IEnumConnectionPoints **points) {
 }
 
 void GeoCtl::fire_change(const char *what) {
+    if (m_frozen) return;   // the container froze events (finding 48)
     if (m_evtPoint) m_evtPoint->fire(what);
 }
 

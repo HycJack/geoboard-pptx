@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0 — 2026-12-21
+
+- `IOleControl::FreezeEvents` is honoured: no `Change` event reaches the sink
+  while the container has events frozen (nested), and `OnMnemonic` answers
+  `S_FALSE` because the control has no mnemonics (finding 48).
+- `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` drops the undo history, which is what the
+  verb is for (finding 47).
+- `IViewObject::Draw` refuses a null `hdc` or `bounds` with `E_POINTER` (it
+  used to answer `DV_E_DVASPECT` for a null bounds and ignore a null `hdc`);
+  `RenderToDC` refuses a null target and a failed DC or bitmap (finding 49).
+- `tools\selftest.cpp` 111 → 119 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all seventeen checks `True`.
+
 ## 0.19.0 — 2026-12-21
 
 - `IViewObject::SetAdvise` refuses an aspect other than `DVASPECT_CONTENT`

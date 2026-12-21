@@ -6,9 +6,56 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-46, newest first).
+the file (findings 20-49, newest first).
+
+## Fixed (control round)
+
+### 49. IViewObject::Draw called a null pointer a wrong aspect
+
+`Draw` answered `DV_E_DVASPECT` both for an aspect it does not draw and for a
+null `bounds`; a null `hdc` was not checked at all and reached
+`CreateCompatibleBitmap(NULL, …)`, whose failure was ignored, so the function
+went on drawing into a memory DC with no bitmap and bit-blt-ed to nowhere.
+`RenderToDC` now also refuses a null target and a failed DC or bitmap.
+
+- Fix: `Draw` checks `hdc` and `bounds` first (`E_POINTER`), then the aspect
+  (`DV_E_DVASPECT`); `RenderToDC` returns early when the DC or the bitmap
+  cannot be created.
+- Checked: `tools\selftest.cpp` — `Draw refuses a null HDC with E_POINTER`,
+  `Draw refuses a null bounds with E_POINTER`, `Draw refuses another aspect
+  with DV_E_DVASPECT`; `119 checks, 0 failed`.
+
+### 48. IOleControl::FreezeEvents was ignored
+
+`FreezeEvents` answered `S_OK` and did nothing, so a container that froze the
+control's events while it was initializing (the documented use) still got
+`Change` events in the middle of its own setup. `OnMnemonic` answered `S_OK`
+for every key, telling the container it had consumed a mnemonic the control
+does not have.
+
+- Fix: `FreezeEvents` counts nested freezes and `fire_change` skips the sink
+  while the count is above zero (the view advice and `SaveObject` are not
+  control events and still happen); `OnMnemonic` answers `S_FALSE`.
+- Checked: `tools\selftest.cpp` — `FreezeEvents(TRUE) succeeds`,
+  `no Change event while the container has events frozen`,
+  `events fire again after FreezeEvents(FALSE)`,
+  `OnMnemonic answers S_FALSE (no mnemonics)`; `119 checks, 0 failed`.
+
+### 47. OLEIVERB_DISCARDUNDOSTATE did nothing
+
+The verb means "the container is saving the object; discard the undo state".
+`DoVerb` fell through to `S_OK` for it, so the history stayed in the control
+after PowerPoint had saved the deck, and `Ctrl+Z` could still take the slide
+back to a state the saved file no longer described.
+
+- Fix: `DoVerb` handles `OLEIVERB_DISCARDUNDOSTATE` by clearing `m_undoN`.
+- Checked: `tools\selftest.cpp` — `DoVerb(OLEIVERB_DISCARDUNDOSTATE) drops the
+  undo history` (`CanUndo` true before, false after); `119 checks, 0 failed`.
+  PowerPoint smoke test re-run: all seventeen checks `True`.
+- Round summary: `tools\selftest.exe` → `119 checks, 0 failed` (was 111).
 
 ## Fixed (view-advise round)
+
 
 ### 46. IViewObject::SetAdvise took anything and GetAdvise said something else
 

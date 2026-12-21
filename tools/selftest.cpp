@@ -580,6 +580,65 @@ int main(void) {
         }
     }
 
+    // IOleControl::FreezeEvents stops the Change events while the container has
+    // them frozen; OLEIVERB_DISCARDUNDOSTATE drops the undo history; OnMnemonic
+    // answers S_FALSE (no mnemonics); Draw refuses a null pointer with
+    // E_POINTER and a wrong aspect with DV_E_DVASPECT.
+    {
+        Sink *s2 = new Sink();
+        IConnectionPointContainer *cpc2 = NULL;
+        IConnectionPoint *cp2 = NULL;
+        DWORD ck2 = 0;
+        if (SUCCEEDED(board->QueryInterface(IID_IConnectionPointContainer, (void **)&cpc2)) && cpc2 &&
+            SUCCEEDED(cpc2->FindConnectionPoint(IID_IGeoBoardEvents, &cp2)) && cp2 &&
+            SUCCEEDED(cp2->Advise((IDispatch *)s2, &ck2))) {
+            IOleControl *oc = NULL;
+            if (SUCCEEDED(board->QueryInterface(IID_IOleControl, (void **)&oc)) && oc) {
+                board->put_B_X(1.5);
+                int before = s2->changes;
+                check(SUCCEEDED(oc->FreezeEvents(TRUE)), "FreezeEvents(TRUE) succeeds");
+                board->put_B_X(1.6);
+                check(s2->changes == before, "no Change event while the container has events frozen");
+                oc->FreezeEvents(FALSE);
+                board->put_B_X(1.7);
+                check(s2->changes == before + 1, "events fire again after FreezeEvents(FALSE)");
+                MSG mn;
+                ZeroMemory(&mn, sizeof mn);
+                mn.message = WM_KEYDOWN;
+                mn.wParam = 'A';
+                check(oc->OnMnemonic(&mn) == S_FALSE, "OnMnemonic answers S_FALSE (no mnemonics)");
+                oc->Release();
+            }
+            IOleObject *olv2 = NULL;
+            if (SUCCEEDED(board->QueryInterface(IID_IOleObject, (void **)&olv2)) && olv2) {
+                board->put_B_X(1.8);
+                VARIANT_BOOL uc = VARIANT_FALSE;
+                check(SUCCEEDED(board->get_CanUndo(&uc)) && uc == VARIANT_TRUE &&
+                      olv2->DoVerb(OLEIVERB_DISCARDUNDOSTATE, NULL, NULL, 0, NULL, NULL) == S_OK &&
+                      SUCCEEDED(board->get_CanUndo(&uc)) && uc == VARIANT_FALSE,
+                      "DoVerb(OLEIVERB_DISCARDUNDOSTATE) drops the undo history");
+                olv2->Release();
+            }
+            IViewObject *vo2 = NULL;
+            if (SUCCEEDED(board->QueryInterface(IID_IViewObject, (void **)&vo2)) && vo2) {
+                RECTL r = { 0, 0, 100, 80 };
+                HDC dc = GetDC(NULL);
+                check(vo2->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, NULL, &r, NULL, NULL, 0) == E_POINTER,
+                      "Draw refuses a null HDC with E_POINTER");
+                check(vo2->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, dc, NULL, NULL, NULL, 0) == E_POINTER,
+                      "Draw refuses a null bounds with E_POINTER");
+                check(vo2->Draw(DVASPECT_THUMBNAIL, -1, NULL, NULL, NULL, dc, &r, NULL, NULL, 0) == DV_E_DVASPECT,
+                      "Draw refuses another aspect with DV_E_DVASPECT");
+                ReleaseDC(NULL, dc);
+                vo2->Release();
+            }
+            cp2->Unadvise(ck2);
+            cp2->Release();
+        }
+        if (cpc2) cpc2->Release();
+        s2->Release();
+    }
+
     // Grid snapping: off by default, a step in [0.05, 5] accepted, anything
     // else refused, and the value survives a save/load round trip.
     double snap = -1;
