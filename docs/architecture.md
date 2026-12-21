@@ -143,17 +143,22 @@ A click (or `WM_KEYDOWN` with Tab and Shift-Tab) selects a point into `m_sel`;
 `WM_KEYDOWN` with an arrow moves the selected point by 0.1 world units (0.5
 with Shift held) — one grid step (two with Shift) while the grid is on — and
 also snaps the result, dirties the control and raises `Change("point")` the
-same way an automation put does. `WM_GETDLGCODE` returns `DLGC_WANTARROWS |
-DLGC_WANTTAB` only while a selection exists, so the dialog manager keeps its
-hands off them then and lets them go otherwise. `+`/`-` zoom about the centre
-of the client area through `zoom_about`, `0` calls `reset_view()`, `R` calls
-`reset_board()` and clears the selection, `G` turns a 0.5 grid on and off,
-`Esc` clears the selection.
+same way an automation put does. `WM_GETDLGCODE` returns `DLGC_WANTARROWS | DLGC_WANTTAB` while a selection
+exists and `DLGC_WANTTAB` alone when there is none: Tab is how a keyboard-only
+user gets a selection at all, so the dialog manager must not take it first,
+while the arrows stay the show's keys (next slide) until something is selected.
+`+`/`-` zoom about the centre of the client area through `zoom_about`, `0`
+calls `reset_view()`, `R` calls `reset_board()` and clears the selection, `G`
+turns a 0.5 grid on and off, `Esc` clears the selection, `Ctrl+Z` pops the
+undo stack (left to the host when the stack is empty).
 
 Focus: a click on a point gives the control the focus (`SetFocus`); a click
 away from the points, `R` and `Esc` (with a selection) hand it back to the
 parent through `release_focus()`. A key the control does not use is reposted
-to the parent (`pass_key`), so the slide window still gets the show's keys.
+to the parent (`pass_key`), so the slide window still gets the show's keys;
+the parent is `GetParent(m_hwnd)`, falling back to the window
+`IOleInPlaceSite::GetWindow` gave us (`m_parent`) because in a slide show the
+control's window has no parent (finding 29).
 `IOleInPlaceActiveObject::TranslateAccelerator` sends the message to the same
 key handler (`key_command`) the window uses: a key the control acts on is
 consumed (`S_OK`) whether or not the control holds the focus, so the show's
@@ -169,6 +174,30 @@ pan (`m_pan = 0`, capture released, `changed_view()`), before destroying the
 window. Otherwise a middle-button pan cut short by a slide change went on
 panning the view on mouse moves with no button held after the control was
 reactivated (finding 27 in [`audit.md`](audit.md)).
+
+The focus across a reactivation: `InPlaceDeactivate` records whether the
+control's window held the keyboard (`m_restoreFocus = GetFocus() == m_hwnd`);
+`ActivateInPlace`, after `ShowWindow`, calls `SetFocus(m_hwnd)` when it did.
+PowerPoint does not put the focus back into the new window it asks for, so
+without this every key after a slide change went to the slide show instead of
+the board (finding 28).
+
+## Undo
+
+`Snapshot { Board b; ViewState v; double snap; }` and a fixed ring of
+`kUndoDepth = 32` snapshots (`m_undo`, `m_undoN`). `push_undo()` saves the
+state a change is about to replace and drops the oldest snapshot when the ring
+is full; `pop_undo()` restores all three parts, marks the control dirty,
+invalidates, notifies the view change and raises `Change("undo")`; with an
+empty stack it returns false, which lets the key fall through to the host
+(`Ctrl+Z` in `key_command`) and makes `Undo()` answer `S_FALSE`. Every change
+point calls `push_undo()` only when the value really changes (`set_coord_value`,
+`set_view_value`, `set_snap_value`, `zoom_about`, `reset_view`, `reset_board`,
+`nudge_sel`). A drag or a pan is one gesture and one undo step: the first
+`WM_MOUSEMOVE` after the button went down pushes (`m_dragPushed` /
+`m_panPushed`, cleared in `WM_LBUTTONDOWN` / `WM_MBUTTONDOWN`), and the rest of
+the gesture does not. The stack lives in the control, not in the slide:
+`IPersistStorage` stores the construction and the view, not the history.
 
 ## Files
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.12.0 — 2026-12-21
+
+- Undo: the control keeps the last 32 states it replaced (the four points, the
+  view and the grid step). `CanUndo` (DISPID 16, get) and `Undo()` (DISPID 102,
+  `S_FALSE` on an empty stack) are on `IGeoBoard`, `Ctrl+Z` in a slide show
+  does the same through `key_command`, and an undo raises `Change("undo")`.
+  One snapshot is saved per gesture: a drag or a pan pushes only when it first
+  moves something, and a write or `Reset` that changes nothing saves nothing.
+  The stack lives in the control, not in the slide.
+- Tab now asks the dialog manager for the key even with no selection
+  (`WM_GETDLGCODE` returns `DLGC_WANTTAB`), so a keyboard-only user can pick a
+  point; the arrows are still only the control's while a selection exists.
+- PowerPoint does not put the keyboard back into a control after a slide
+  change deactivated and reactivated it. `InPlaceDeactivate` records whether
+  the control held the focus and `ActivateInPlace` takes it again; keys posted
+  to the control after the round trip did nothing before (`zoom = 1.728 after
+  three Plus presses: False`, now `True`). Finding 28 in
+  [`docs/audit.md`](docs/audit.md).
+- `pass_key` fell back to `GetParent(m_hwnd)`, which is `NULL` in a slide
+  show, so a key the control does not use was dropped while the control held
+  the focus. `ActivateInPlace` now remembers the window
+  `IOleInPlaceSite::GetWindow` returned and `pass_key` uses it (finding 29).
+- `tools\selftest.cpp` now has 85 checks (was 72): `CanUndo`, `Undo`, an empty
+  stack, same-value writes, one state per change, grid/view/reset undone, the
+  32-step depth, the `IDispatch` names 16 and 102, and `Ctrl+Z` through
+  `TranslateAccelerator`.
+- `scripts\smoke-test.ps1`: after the slide round trip it presses `+` three
+  times, sends `Ctrl+Z` twice (attaching to the control window's thread and
+  setting `VK_CONTROL` there), saves a deck at each step, and checks the saved
+  `GeoBoardView` streams: zoom 1.728, 1.44, 1.2 — all `True`, and the earlier
+  `ViewCenterX = -1` checks still `True`.
+- The DLL's version resource is 0.12.0.0.
+
 ## 0.11.0 — 2026-12-21
 
 - `InPlaceDeactivate` now ends a drag still in progress through `end_drag(true)`

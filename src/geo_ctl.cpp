@@ -35,8 +35,8 @@ enum {
     DISPID_A_X = 1, DISPID_A_Y, DISPID_B_X, DISPID_B_Y,
     DISPID_C_X, DISPID_C_Y, DISPID_D_X, DISPID_D_Y,
     DISPID_E_X, DISPID_E_Y, DISPID_RADIUS,
-    DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP,
-    DISPID_RESET = 100, DISPID_RESET_VIEW
+    DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP, DISPID_CAN_UNDO,
+    DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO
 };
 
 static const char *kProgID = "GeoBoard.Control";
@@ -100,6 +100,15 @@ static double snap_coord(double v, double step) {
 }
 static bool snap_usable(double v) {
     return _finite(v) && (v == 0.0 || (v >= kSnapMin && v <= kSnapMax));
+}
+
+// Undo: the previous construction, view and grid step. The stack lives in the
+// control (not in the slide), so it survives a save but not a reload.
+static const int kUndoDepth = 32;
+static bool same_point(const Pt &a, const Pt &b) { return a.x == b.x && a.y == b.y; }
+static bool same_board(const Board &a, const Board &b) {
+    return same_point(a.A, b.A) && same_point(a.B, b.B) &&
+           same_point(a.C, b.C) && same_point(a.D, b.D);
 }
 
 struct View {
@@ -302,6 +311,8 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE ResetView(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Snap(double *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE put_Snap(double value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_CanUndo(VARIANT_BOOL *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
 };
 
 class GeoCtl;
@@ -602,10 +613,13 @@ class GeoCtl : public IOleObject,
         if (!_finite(v)) return false;
         if (id == DISPID_ZOOM) {
             if (v < kZoomMin || v > kZoomMax) return false;
+            if (v != m_view.zoom) push_undo();
             m_view.zoom = v;
         } else if (id == DISPID_VIEW_CX) {
+            if (v != m_view.cx) push_undo();
             m_view.cx = v;
         } else if (id == DISPID_VIEW_CY) {
+            if (v != m_view.cy) push_undo();
             m_view.cy = v;
         } else {
             return false;
@@ -618,8 +632,40 @@ class GeoCtl : public IOleObject,
     bool set_snap_value(double v) {
         if (!snap_usable(v)) return false;
         if (v == m_snap) return true;
+        push_undo();
         m_snap = v;
         changed_view();
+        return true;
+    }
+
+    // Undo. Every change to the construction, the view or the grid saves the
+    // state it replaces (one snapshot per gesture: a drag saves once, when it
+    // first moves a point). Ctrl+Z and the Undo automation method pop one.
+    struct Snapshot {
+        Board b;
+        ViewState v;
+        double snap;
+    };
+    void push_undo() {
+        if (m_undoN == kUndoDepth) {
+            memmove(&m_undo[0], &m_undo[1], sizeof(Snapshot) * (kUndoDepth - 1));
+            --m_undoN;
+        }
+        m_undo[m_undoN].b = m_board;
+        m_undo[m_undoN].v = m_view;
+        m_undo[m_undoN].snap = m_snap;
+        ++m_undoN;
+    }
+    bool pop_undo() {
+        if (m_undoN <= 0) return false;
+        --m_undoN;
+        m_board = m_undo[m_undoN].b;
+        m_view = m_undo[m_undoN].v;
+        m_snap = m_undo[m_undoN].snap;
+        m_dirty = TRUE;
+        Invalidate();
+        notify_view_change();
+        fire_change("undo");
         return true;
     }
     void changed_view() {
@@ -634,6 +680,7 @@ class GeoCtl : public IOleObject,
         if (zoom < kZoomMin) zoom = kZoomMin;
         if (zoom > kZoomMax) zoom = kZoomMax;
         if (zoom == m_view.zoom) return;
+        push_undo();
         Pt anchor = view_to_world(make_view(w, h, m_view), x, y);
         double s = view_scale(w, h, zoom);
         double halfw = kViewW / (2 * zoom), halfh = kViewH / (2 * zoom);
@@ -644,6 +691,8 @@ class GeoCtl : public IOleObject,
         changed_view();
     }
     void reset_view() {
+        if (m_view.cx != kViewDefaultCx || m_view.cy != kViewDefaultCy || m_view.zoom != kViewDefaultZoom)
+            push_undo();
         m_view.cx = kViewDefaultCx;
         m_view.cy = kViewDefaultCy;
         m_view.zoom = kViewDefaultZoom;
@@ -655,6 +704,7 @@ class GeoCtl : public IOleObject,
     bool nudge_sel(double dx, double dy) {
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
         if (m_sel < 0 || m_sel > 3) return false;
+        push_undo();
         p[m_sel]->x += dx;
         p[m_sel]->y += dy;
         p[m_sel]->x = snap_coord(p[m_sel]->x, m_snap);
@@ -669,6 +719,7 @@ class GeoCtl : public IOleObject,
         Pt *p[4] = { &m_board.A, &m_board.B, &m_board.C, &m_board.D };
         if (id < DISPID_A_X || id > DISPID_D_Y) return;
         Pt *q = p[(id - DISPID_A_X) / 2];
+        if (((id - DISPID_A_X) % 2 == 0 ? q->x : q->y) != v) push_undo();
         if ((id - DISPID_A_X) % 2 == 0) q->x = v; else q->y = v;
         m_dirty = TRUE;
         Invalidate();
@@ -676,6 +727,7 @@ class GeoCtl : public IOleObject,
         fire_change("point");
     }
     void reset_board() {
+        if (!same_board(m_board, Board())) push_undo();
         m_board = Board();
         m_dirty = TRUE;
         Invalidate();
@@ -683,7 +735,8 @@ class GeoCtl : public IOleObject,
         fire_change("reset");
     }
     // The keys the control itself acts on: arrows (with a selected point),
-    // Tab (a selection), +/-, 0, R, G, Esc (a selection). True when the key was
+    // Tab (picks a point when nothing is selected), +/-, 0, R, G, Esc (a
+    // selection) and Ctrl+Z (with something to undo). True when the key was
     // used, false when it belongs to the host.
     bool key_command(WPARAM vk) {
         // With a grid on, an arrow press moves the selected point by one grid
@@ -691,6 +744,10 @@ class GeoCtl : public IOleObject,
         // the free step is 0.1 units and 0.5 with Shift.
         bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         double step = m_snap > 0 ? m_snap * (shift ? 2 : 1) : (shift ? 0.5 : 0.1);
+        // Ctrl+Z undoes the last change, as long as there is one: with an empty
+        // stack the key belongs to the host again.
+        if ((GetKeyState(VK_CONTROL) & 0x8000) && !shift && (vk == 'Z' || vk == 'z'))
+            return pop_undo();
         switch (vk) {
         case VK_LEFT:
         case VK_RIGHT:
@@ -784,6 +841,11 @@ class GeoCtl : public IOleObject,
                 if (result) VariantInit(result);
                 return S_OK;
             }
+            if (id == DISPID_UNDO) {
+                bool undone = pop_undo();
+                if (result) VariantInit(result);
+                return undone ? S_OK : S_FALSE;
+            }
         }
         if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
             bool point = id >= DISPID_A_X && id <= DISPID_D_Y;
@@ -803,6 +865,14 @@ class GeoCtl : public IOleObject,
                 if (!set_snap_value(v)) return DISP_E_BADPARAMCOUNT;
             } else if (!set_view_value((int)id, v)) {
                 return DISP_E_BADPARAMCOUNT;
+            }
+            return S_OK;
+        }
+        if (id == DISPID_CAN_UNDO) {
+            if (result) {
+                VariantInit(result);
+                result->vt = VT_BOOL;
+                result->boolVal = m_undoN > 0 ? VARIANT_TRUE : VARIANT_FALSE;
             }
             return S_OK;
         }
@@ -870,6 +940,12 @@ class GeoCtl : public IOleObject,
     }
     STDMETHODIMP get_Snap(double *v) { return get_value(DISPID_SNAP, v); }
     STDMETHODIMP put_Snap(double v) { return set_snap_value(v) ? S_OK : E_INVALIDARG; }
+    STDMETHODIMP get_CanUndo(VARIANT_BOOL *v) {
+        if (!v) return E_POINTER;
+        *v = m_undoN > 0 ? VARIANT_TRUE : VARIANT_FALSE;
+        return S_OK;
+    }
+    STDMETHODIMP Undo(void) { return pop_undo() ? S_OK : S_FALSE; }
 
     // IProvideClassInfo2: hosts that expose a control to automation ask for
     // the coclass type info (FindConnectionPoint / OLEFormat.Object use it).
@@ -940,6 +1016,11 @@ class GeoCtl : public IOleObject,
             if (GetCapture() == m_hwnd) ReleaseCapture();
             changed_view();
         }
+        // Remember whether the control held the keyboard so the next window
+        // can take it back: PowerPoint does not put the focus back into a
+        // reactivated control, so keys (Ctrl+Z, the arrows) would go to the
+        // slide show instead of the board.
+        m_restoreFocus = (GetFocus() == m_hwnd);
         // Leave UI-active state while the frame pointer is still valid.
         UIDeactivate();
         if (m_frame) { m_frame->Release(); m_frame = NULL; }
@@ -1231,6 +1312,7 @@ class GeoCtl : public IOleObject,
         }
         HWND parent = NULL;
         m_inPlaceSite->GetWindow(&parent);
+        m_parent = parent;
         note("  got parent window");
 
         // GetWindowContext's clip rect and frame info are required out params;
@@ -1264,6 +1346,10 @@ class GeoCtl : public IOleObject,
         }
         ShowWindow(m_hwnd, SW_SHOW);
         Invalidate();
+        if (m_restoreFocus) {
+            SetFocus(m_hwnd);
+            m_restoreFocus = FALSE;
+        }
         return S_OK;
     }
 
@@ -1283,7 +1369,11 @@ class GeoCtl : public IOleObject,
     // A key the control does not use goes to the host window; while the
     // control has the focus the host would otherwise never see it.
     void pass_key(UINT msg, WPARAM wp, LPARAM lp) {
+        // The control window is created without WS_CHILD-parenting in some
+        // hosts (PowerPoint's slide show: GetParent() is NULL), so fall back
+        // to the window IOleInPlaceSite gave us when we were activated.
         HWND parent = m_hwnd ? GetParent(m_hwnd) : NULL;
+        if (!parent) parent = m_parent;
         if (parent) PostMessageA(parent, msg, wp, lp);
     }
 
@@ -1337,6 +1427,7 @@ class GeoCtl : public IOleObject,
     IOleInPlaceSite *m_inPlaceSite;
     IOleInPlaceFrame *m_frame;
     HWND m_hwnd;
+    HWND m_parent = NULL;   // the host window IOleInPlaceSite gave us
     BOOL m_active, m_uiActive, m_dirty;
     RECT m_rect;
     SIZEL m_extent;
@@ -1347,6 +1438,11 @@ class GeoCtl : public IOleObject,
     int m_sel = -1;         // point picked by a click; the arrow keys move it
     int m_pan = 0;          // middle-button pan in progress
     int m_panx = 0, m_pany = 0;  // last cursor position while panning
+    Snapshot m_undo[kUndoDepth];
+    int m_undoN = 0;
+    bool m_dragPushed = false;  // the drag in progress already saved its undo state
+    bool m_panPushed = false;
+    BOOL m_restoreFocus = FALSE;  // the window had the focus when it was deactivated
     IAdviseSink *m_advise = NULL;
     ITypeInfo *m_typeInfo;
     ITypeInfo *m_classInfo = NULL;
@@ -1679,6 +1775,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             char buf[64];
             sprintf(buf, "drag start idx=%d at %d,%d", m_drag, x, y);
             note(buf);
+            m_dragPushed = false;
             SetCapture(m_hwnd);
         }
         return 0;
@@ -1689,6 +1786,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             client_size(&cw, &ch);
             View v = make_view(cw, ch, m_view);
             int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
+            if (!m_panPushed) { push_undo(); m_panPushed = true; }
             m_view.cx -= (x - m_panx) / v.s;
             m_view.cy += (y - m_pany) / v.s;
             m_panx = x; m_pany = y;
@@ -1702,6 +1800,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         View v = make_view(cw, ch, m_view);
         int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
         Pt p = view_to_world(v, x, y);
+        if (!m_dragPushed) { push_undo(); m_dragPushed = true; }
         p.x = snap_coord(p.x, m_snap);
         p.y = snap_coord(p.y, m_snap);
         switch (m_drag) {
@@ -1720,6 +1819,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     // Middle-button drag pans the view; the wheel zooms about the cursor.
     case WM_MBUTTONDOWN: {
         m_pan = 1;
+        m_panPushed = false;
         m_panx = (int)(short)LOWORD(lp);
         m_pany = (int)(short)HIWORD(lp);
         SetCapture(m_hwnd);
@@ -1751,10 +1851,12 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (m_pan) { m_pan = 0; changed_view(); }
         return 0;
     // The arrow keys move the selected point; Tab moves the selection on.
-    // Only a control that holds a selection asks the dialog manager for them;
-    // otherwise they belong to the host (next slide in a slide show).
+    // Tab is always the control's (it is how a keyboard-only user gets a
+    // selection at all, so it has to work with none); the arrows ask the
+    // dialog manager only while there is a selection, otherwise they belong
+    // to the host (next slide in a slide show).
     case WM_GETDLGCODE:
-        return m_sel >= 0 ? (DLGC_WANTARROWS | DLGC_WANTTAB) : 0;
+        return m_sel >= 0 ? (DLGC_WANTARROWS | DLGC_WANTTAB) : DLGC_WANTTAB;
     case WM_KEYDOWN: {
         {
             char kbuf[48];

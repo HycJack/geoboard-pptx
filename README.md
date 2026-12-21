@@ -54,15 +54,18 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
 - Insert the control into a slide (ProgID `GeoBoard.Control`).
 - In a slide show (F5), drag A, B, C or D; the circle, the line and E follow.
 - Click a point and the arrow keys move it (0.1 world units, 0.5 with Shift;
-  Tab moves the selection); the selected point is ringed. `+`/`-` zoom, `0`
-  resets the view, `R` resets the construction, `G` toggles a 0.5 grid,
-  `Esc` drops the selection. The control's keys reach it through the
-  container's `TranslateAccelerator`, so they work whether or not the control
-  holds the keyboard focus; a key the control does not use is left to the
-  container, so the show's own keys (next slide, Esc to end) still work. A
-  middle-button pan and a drag end when the control's window goes away (slide
-  change, leaving the show), so a gesture cut short does not keep moving
-  things afterwards.
+  Tab picks the next point, and works with nothing selected so a keyboard-only
+  user can get a selection at all); the selected point is ringed. `+`/`-`
+  zoom, `0` resets the view, `R` resets the construction, `G` toggles a 0.5
+  grid, `Esc` drops the selection, `Ctrl+Z` undoes. The control's keys reach
+  it through the container's `TranslateAccelerator`, so they work whether or
+  not the control holds the keyboard focus; a key the control does not use is
+  left to the container, so the show's own keys (next slide, Esc to end) still
+  work. A middle-button pan and a drag end when the control's window goes away
+  (slide change, leaving the show), so a gesture cut short does not keep moving
+  things afterwards. On the way back the control takes the keyboard again: the
+  window PowerPoint creates for the reactivated control does not get the focus
+  on its own, so keys after a slide round trip used to do nothing.
 - The four points are stored in the presentation (`IPersistStorage`), so a
   saved deck reopens with the dragged construction.
 - Outside a slide show, PowerPoint shows the control as a still picture (an EMF
@@ -80,6 +83,12 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   0.5-unit grid on; a grid is drawn, and every point the user drags or nudges
   lands on a grid line. `G` again turns it off. `Snap` takes any step from
   0.05 to 5, and is stored in the presentation too.
+- Undo: `Ctrl+Z` in the show, or `Undo()` / `CanUndo` from a script, takes
+  back the last change to the construction, the view or the grid (32 steps).
+  One snapshot is kept per gesture, so one drag or one pan is one undo step.
+  The undo stack lives in the control, not in the slide: saving and reopening
+  the deck restores the construction and the view, but a fresh control starts
+  with nothing to undo.
 
 ## What does not
 
@@ -120,7 +129,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.11.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.12.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -175,10 +184,24 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   `R` and an empty click give it back, and a click on A again takes it again.
 - In Normal view, single and double clicks do not call `DoVerb`; in a slide
   show PowerPoint calls `DoVerb(-5)` and creates the control window.
-- `tools\selftest.exe`: 72 checks, 0 failed — direct interface, `IDispatch`
+- Undo in a slide show: after the slide round trip the smoke test presses `+`
+  three times (saving the deck) and sends `Ctrl+Z` twice, saving a deck after
+  each. The `GeoBoardView` stream of the three decks holds zoom 1.728, then
+  1.44, then 1.2. The key events are posted to the control window with
+  `VK_CONTROL` set in that window's thread keyboard state (this session has no
+  foreground window for `keybd_event`). The `Ctrl+Z` through the container's
+  `TranslateAccelerator` path is covered by `tools\selftest.exe`.
+- The focus on a reactivated control: PowerPoint does not put the keyboard
+  back into a control that a slide change deactivated and reactivated, so keys
+  posted to its new window did nothing (`zoom = 1.728 …: False` before the
+  fix). The control now remembers that it held the focus and takes it back
+  when it is activated again (`zoom = 1.728 …: True`).
+- `tools\selftest.exe`: 85 checks, 0 failed — direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,
-  persistence, the EMF), `TranslateAccelerator`, and the `Change` event for a
-  put and for `Reset` through the connection point.
+  persistence, the EMF), undo (`CanUndo`, `Undo`, an empty stack, one state
+  per change, the 32-step depth, `Ctrl+Z` through `TranslateAccelerator`) and
+  the `Change` event for a put, for `Reset` and for `Undo` through the
+  connection point.
 - Scripting from a PowerShell host by CLSID: `A_X` reads `-1.6`, setting
   `B_X = 2.5` changes `E_X` and `Radius`, `Reset()` restores `B_X = 1.2`.
 - `LoadRegTypeLib` for the LIBID resolves the control's own type library for

@@ -16,7 +16,11 @@
 //   6. the grid: Snap reads 0, takes a step in [0.05, 5], refuses anything
 //      else, survives a save/load round trip (a 24-byte view stream from an
 //      older build loads with snapping off), changes the EMF, and
-//      TranslateAccelerator takes the control's keys and leaves the rest.
+//      TranslateAccelerator takes the control's keys and leaves the rest;
+//   7. undo: every change to the construction, the view or the grid is one
+//      undo step (a put of the value already there is none), 32 steps deep,
+//      through the interface, through IDispatch (CanUndo 16, Undo 102) and
+//      with Ctrl+Z through TranslateAccelerator.
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
 //   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
@@ -72,6 +76,8 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE ResetView(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_Snap(double *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE put_Snap(double v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_CanUndo(VARIANT_BOOL *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Undo(void) = 0;
 };
 
 static int g_checks, g_failed;
@@ -278,6 +284,132 @@ int main(void) {
               "Invoke Snap = 9 is refused and leaves 0.5");
         board->put_Snap(0.0);
         disp->Release();
+    }
+
+    // Undo: every change to the construction, the view or the grid can be
+    // taken back, one change per Undo, up to 32 deep; a put that changes
+    // nothing saves nothing; Reset is undoable too.
+    {
+        while (board->Undo() == S_OK) {}
+        VARIANT_BOOL can = VARIANT_TRUE;
+        check(SUCCEEDED(board->get_CanUndo(&can)) && can == VARIANT_FALSE &&
+              board->Undo() == S_FALSE,
+              "an empty undo stack answers CanUndo = FALSE and Undo = S_FALSE");
+
+        double a0 = 0;
+        board->get_A_X(&a0);
+        board->put_A_X(a0);   // the same value: nothing to remember
+        check(SUCCEEDED(board->get_CanUndo(&can)) && can == VARIANT_FALSE,
+              "a put of the value already there adds no undo step");
+
+        board->put_A_X(a0 + 1.0);
+        check(SUCCEEDED(board->get_CanUndo(&can)) && can == VARIANT_TRUE &&
+              board->Undo() == S_OK &&
+              SUCCEEDED(board->get_A_X(&a0)) && approx(a0, -1.6) &&
+              SUCCEEDED(board->get_CanUndo(&can)) && can == VARIANT_FALSE,
+              "Undo restores A_X to -1.6 and empties the stack");
+
+        // Three changes, three undos, newest first.
+        board->get_A_X(&a0);
+        board->put_A_X(3.0);
+        board->put_A_X(4.0);
+        board->put_A_X(5.0);
+        double a1 = 0, a2 = 0, a3 = 0;
+        board->Undo(); board->get_A_X(&a1);
+        board->Undo(); board->get_A_X(&a2);
+        board->Undo(); board->get_A_X(&a3);
+        check(approx(a1, 4.0) && approx(a2, 3.0) && approx(a3, a0),
+              "three puts undo back one at a time");
+
+        // The view and the grid are part of the same undo history.
+        board->put_Zoom(2.0);
+        board->put_Snap(0.5);
+        double z1 = 0, s1 = 0, z2 = 0;
+        board->Undo();
+        board->get_Zoom(&z1); board->get_Snap(&s1);
+        board->Undo();
+        board->get_Zoom(&z2);
+        check(approx(z1, 2.0) && approx(s1, 0.0) && approx(z2, 1.0),
+              "Undo takes back the grid, then the zoom");
+        board->put_Snap(0.0);
+
+        // Reset is a change like any other.
+        board->put_A_X(2.0);
+        board->Reset();
+        double az = 0;
+        board->get_A_X(&az);
+        check(approx(az, -1.6) && board->Undo() == S_OK && SUCCEEDED(board->get_A_X(&az)) &&
+              approx(az, 2.0),
+              "Undo takes back Reset");
+
+        // Depth: 40 changes, at most 32 can be undone.
+        double base = 0;
+        board->get_A_X(&base);
+        for (int i = 1; i <= 40; i++) board->put_A_X(base + i * 0.1);
+        int steps = 0;
+        while (board->Undo() == S_OK) ++steps;
+        check(steps == 32, "the undo history is 32 steps deep");
+        board->Reset();
+        while (board->Undo() == S_OK) {}
+
+        // Through IDispatch: names, the boolean property and the method.
+        IDispatch *d2 = NULL;
+        if (SUCCEEDED(board->QueryInterface(IID_IDispatch, (void **)&d2)) && d2) {
+            LPOLESTR uname = (LPOLESTR)L"Undo";
+            LPOLESTR cname = (LPOLESTR)L"CanUndo";
+            DISPID uids = 0, cids = 0;
+            check(SUCCEEDED(d2->GetIDsOfNames(IID_NULL, &uname, 1, LOCALE_USER_DEFAULT, &uids)) && uids == 102 &&
+                  SUCCEEDED(d2->GetIDsOfNames(IID_NULL, &cname, 1, LOCALE_USER_DEFAULT, &cids)) && cids == 16,
+                  "GetIDsOfNames(Undo) is 102 and CanUndo is 16");
+            DISPPARAMS empty = { NULL, NULL, 0, 0 };
+            VARIANT res;
+            VariantInit(&res);
+            check(d2->Invoke(102, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &empty, NULL, NULL, NULL) == S_FALSE,
+                  "Invoke Undo with nothing to undo answers S_FALSE");
+            board->put_B_X(2.0);
+            check(SUCCEEDED(d2->Invoke(102, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &empty, NULL, NULL, NULL)) &&
+                  SUCCEEDED(d2->Invoke(16, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &empty, &res, NULL, NULL)) &&
+                  res.vt == VT_BOOL && res.boolVal == VARIANT_FALSE,
+                  "Invoke Undo takes the change back and CanUndo reads FALSE as a BOOL");
+            VariantClear(&res);
+            board->put_B_X(2.0);
+            VariantInit(&res);
+            check(SUCCEEDED(d2->Invoke(16, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &empty, &res, NULL, NULL)) &&
+                  res.vt == VT_BOOL && res.boolVal == VARIANT_TRUE,
+                  "CanUndo reads TRUE as a BOOL after a change");
+            VariantClear(&res);
+            d2->Release();
+        }
+
+        // Ctrl+Z goes through TranslateAccelerator: the key state of this
+        // thread says whether Ctrl is held, so the test can set it.
+        IOleInPlaceActiveObject *ipa = NULL;
+        if (SUCCEEDED(board->QueryInterface(IID_IOleInPlaceActiveObject, (void **)&ipa)) && ipa) {
+            double a_before = 0;
+            board->get_A_X(&a_before);
+            board->put_A_X(7.0);
+            BYTE ks[256];
+            GetKeyboardState(ks);
+            MSG m;
+            ZeroMemory(&m, sizeof m);
+            m.message = WM_KEYDOWN;
+            m.wParam = 'Z';
+            check(ipa->TranslateAccelerator(&m) == S_FALSE,
+                  "TranslateAccelerator leaves Ctrl-less Z to the host");
+            ks[VK_CONTROL] |= 0x80;
+            SetKeyboardState(ks);
+            HRESULT hr_z = ipa->TranslateAccelerator(&m);
+            BYTE up[256];
+            ZeroMemory(up, sizeof up);
+            SetKeyboardState(up);
+            double a_after = 0;
+            board->get_A_X(&a_after);
+            check(hr_z == S_OK && approx(a_after, a_before),
+                  "TranslateAccelerator takes Ctrl+Z and undoes the last change");
+            ipa->Release();
+        }
+        board->put_Snap(0.0);
+        while (board->Undo() == S_OK) {}
     }
 
     // Events: advise a sink and change the construction.

@@ -6,7 +6,59 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-27, newest first).
+the file (findings 20-29, newest first).
+
+## Fixed (undo round)
+
+### 29. A forwarded key was posted to a window that was not there
+
+`pass_key` handed a key the control does not use to `GetParent(m_hwnd)`. In
+PowerPoint's slide show that is `NULL` for the control's window (the probe
+printed `posted 0x27 to 7539412 (parent 0)`), so the forwarded key was
+dropped silently: while the control held the focus, the host's own keys had
+no way through the `WM_KEYDOWN` path at all.
+
+- Fix: `ActivateInPlace` remembers the window `IOleInPlaceSite::GetWindow`
+  returned in `m_parent`, and `pass_key` falls back to it when
+  `GetParent(m_hwnd)` is `NULL`.
+- Checked: the trace log shows the stored parent (`parent=0000000000600938`
+  from `GetWindow`). In a slide show, an `N` posted to the control with
+  nothing selected moved the show to slide 2 (`position after N posted to the
+  control: 2`). With the control holding the focus (a click on A), the same
+  posted `N` left the show on slide 1 (`position after N with the control
+  focused: 1`), so the end-to-end delivery of a key forwarded *from a focused
+  control window* is still open; this session has no foreground window, so
+  real input cannot be tried here. What is certain is that the old code posted
+  to `NULL` and the new code posts to the host window PowerPoint gave us.
+
+### 28. The keyboard went dead after leaving and rejoining the slide
+
+PowerPoint does not put the focus back into a control that was deactivated and
+reactivated by a slide change. `InPlaceDeactivate` destroyed the window and
+`ActivateInPlace` created a new one, but the new window never took the
+keyboard back: focus stayed on the slide show window, and every key posted to
+the control window after the round trip did nothing. In the smoke test three
+`+` presses after the pan round trip left `Zoom = 1` (`zoom = 1.728 after
+three Plus presses: False`), where the same press before the round trip
+changed the zoom.
+
+- Fix: `InPlaceDeactivate` records whether the control held the focus
+  (`m_restoreFocus = GetFocus() == m_hwnd`); `ActivateInPlace`, after
+  `ShowWindow`, calls `SetFocus(m_hwnd)` when it did.
+- Checked: `scripts\smoke-test.ps1` presses `+` three times after the slide
+  round trip and saves the deck; `zoom = 1.728 after three Plus presses: True`
+  (it was `False` before). The run then sends `Ctrl+Z` twice and saves a deck
+  after each: `zoom = 1.44 after Ctrl+Z: True`,
+  `zoom is no longer 1.728 after Ctrl+Z: True`,
+  `zoom is no longer 1.44 after a second Ctrl+Z: True`; the `GeoBoardView`
+  stream of the three decks holds 1.728, 1.44 and 1.2. `Ctrl+Z` in the smoke
+  test is posted to the control window with `VK_CONTROL` set in that thread's
+  keyboard state (`AttachThreadInput` + `SetKeyboardState`), because this
+  session has no foreground window for `keybd_event` to reach. The trace log
+  showed focus on the control window again after `ActivateInPlace`, which is
+  why the key messages arrive at all.
+- Round summary: `tools\selftest.exe` → `85 checks, 0 failed` (was 72);
+  `scripts\smoke-test.ps1` → all saved-storage checks `True`.
 
 ## Fixed (pan round)
 

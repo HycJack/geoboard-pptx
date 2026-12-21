@@ -25,6 +25,7 @@ public static class GeoTest {
     [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern int GetClassNameA(IntPtr h, StringBuilder sb, int n);
     [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern IntPtr FindWindowA(string c, string t);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 
@@ -74,7 +75,37 @@ public static class GeoTest {
         }
         Console.WriteLine("posted {0} x{1}", key, times);
     }
-    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52, G = 0x47, Zero = 0x30 }
+    public enum WKeys { Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Plus = 0xBB, R = 0x52, G = 0x47, Zero = 0x30, Tab = 0x09 }
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool yes);
+    [DllImport("user32.dll")] public static extern bool SetKeyboardState(byte[] state);
+    [DllImport("user32.dll")] public static extern bool GetKeyboardState(byte[] state);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    // Ctrl+Z the way a presenter's keyboard reaches the control: the key goes
+    // down in the thread that owns the control window with VK_CONTROL set in
+    // that thread's keyboard state (a posted key message does not update it,
+    // and this session has no foreground window, so keybd_event goes nowhere).
+    public static void CtrlZ(IntPtr hwnd) {
+        uint pid;
+        uint tid = GetWindowThreadProcessId(hwnd, out pid);
+        uint mine = GetCurrentThreadId();
+        byte[] old = new byte[256];
+        GetKeyboardState(old);
+        AttachThreadInput(mine, tid, true);
+        byte[] st = new byte[256];
+        st[0x11] = 0x80;   // VK_CONTROL
+        st[0xA2] = 0x80;   // VK_LCONTROL
+        SetKeyboardState(st);
+        SendMessage(hwnd, 0x0100, (IntPtr)0x5A, IntPtr.Zero);
+        System.Threading.Thread.Sleep(80);
+        SendMessage(hwnd, 0x0101, (IntPtr)0x5A, IntPtr.Zero);
+        System.Threading.Thread.Sleep(80);
+        SetKeyboardState(old);
+        AttachThreadInput(mine, tid, false);
+        System.Threading.Thread.Sleep(200);
+        Console.WriteLine("sent Ctrl+Z to the control window {0}", hwnd);
+    }
     // world -> client pixel at the default view
     public static void Drag(IntPtr hwnd, double fromX, double fromY, double toX, double toY) {
         RECT rc; GetClientRect(hwnd, out rc);
@@ -207,6 +238,21 @@ try {
     $pres.SaveAs($f)
     Write-Output "saved $f (after returning to the slide and two bare mouse moves)"
 
+    # Ctrl+Z: three '+' presses zoom 1 -> 1.728, and a real Ctrl+Z takes the
+    # last one back to 1.44 (1.44 and 1.728 are not any other stored value).
+    [GeoTest]::Press($hwnd, [GeoTest+WKeys]::Plus, 3)
+    $g = Join-Path $root 'board-undo-before.pptx'
+    $pres.SaveAs($g)
+    Write-Output "saved $g (after three Plus presses)"
+    [GeoTest]::CtrlZ($hwnd)
+    $h2 = Join-Path $root 'board-undo-after.pptx'
+    $pres.SaveAs($h2)
+    Write-Output "saved $h2 (after Ctrl+Z)"
+    [GeoTest]::CtrlZ($hwnd)
+    $i2 = Join-Path $root 'board-undo-twice.pptx'
+    $pres.SaveAs($i2)
+    Write-Output "saved $i2 (after a second Ctrl+Z)"
+
     $show.View.Exit()
     Start-Sleep -Milliseconds 800
 
@@ -233,6 +279,10 @@ try {
     Write-Output "saved A_Y = 0.5 with the grid on (drag to 0.42): $(Find-Double $d 0.5)"
     Write-Output "saved ViewCenterX = -1 after the pan: $(Find-Double $e -1.0 0.02)"
     Write-Output "saved ViewCenterX is still -1 after the slide round trip: $(Find-Double $f -1.0 0.02)"
+    Write-Output "zoom = 1.728 after three Plus presses: $(Find-Double $g 1.728)"
+    Write-Output "zoom = 1.44 after Ctrl+Z: $(Find-Double $h2 1.44)"
+    Write-Output "zoom is no longer 1.728 after Ctrl+Z: $(-not (Find-Double $h2 1.728))"
+    Write-Output "zoom is no longer 1.44 after a second Ctrl+Z: $(-not (Find-Double $i2 1.44))"
 } finally {
     $app.Quit()
 }

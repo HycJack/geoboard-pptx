@@ -24,6 +24,8 @@ values derived from them are read-only.
 | `Zoom` | 14 | double | get/put | zoom, 1 = the default box; refused outside [0.25, 8] |
 | `ResetView` | 101 | method | call | restore the default view |
 | `Snap` | 15 | double | get/put | grid step, 0 = off; a value in [0.05, 5] is accepted, the grid is drawn and drags/nudges land on it |
+| `CanUndo` | 16 | VARIANT_BOOL | get | true while there is a change to undo |
+| `Undo` | 102 | method | call | undo the last change; `S_FALSE` (DISP_ID 102 through `IDispatch` returns `S_FALSE`) when the stack is empty |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -55,6 +57,21 @@ by `Advise`. If the control is destroyed while a sink is advised, the
 connection point is detached (the sink is released and is not called again)
 rather than deleted under the caller that still holds it.
 
+## Undo
+
+The control keeps a stack of the last 32 states it replaced (the four points,
+the view and the grid step). One snapshot is saved per gesture: a drag or a
+pan saves once, when it first moves something. `Undo` pops one state and
+restores all three parts; the change raises `Change("undo")` and marks the
+control dirty. A write that stores the same value (`A_X = -1.6` when A is
+already there) and a `Reset` on an unchanged construction save nothing. In a
+slide show `Ctrl+Z` does the same through the keyboard path the other keys
+use (`key_command`); with an empty stack the key is left to the host, so the
+host's own undo still works until the board has something to undo. The stack
+lives in the control, not in the slide: saving and reopening the deck
+restores the construction and the view, but a fresh control starts with an
+empty stack.
+
 ## Events
 
 `IGeoBoardEvents` is a dispatch interface with a single event:
@@ -69,7 +86,8 @@ rather than deleted under the caller that still holds it.
 - `"reset"` — `Reset` was called,
 - `"view"` — the view or the grid was changed by automation, the wheel, a pan
   or the `G` key,
-- `"drag"` — a drag in a slide show ended.
+- `"drag"` — a drag in a slide show ended,
+- `"undo"` — `Undo` or `Ctrl+Z` restored a snapshot.
 
 The event source is reachable through `IConnectionPointContainer`; the
 connection point's IID is `{A3F5B2C4-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` and the
@@ -94,6 +112,8 @@ $b.Reset()        # raises Change("reset")
 $b.Zoom = 2       # raises Change("view")
 $b.Snap = 0.5     # a 0.5 grid: drawn, and drags/nudges snap to it
 $b.ResetView()    # raises Change("view")
+$b.CanUndo        # true
+$b.Undo()         # back to Zoom = 2, raises Change("undo")
 ```
 
 In VBA the same interface is available from the type library (Tools >
@@ -130,10 +150,15 @@ EMF changing with the zoom). The grid is checked too: `Snap` reads 0, takes
 save/load round-trip, and a 24-byte view stream from an older build loads
 with snapping off; the EMF differs with the grid on and off;
 `TranslateAccelerator` takes `+` and `G` and leaves an arrow key with no
-selection, an unknown key and key-up messages to the host. It prints one
-line per check (72 checks) and exits non-zero if any failed.
+selection, an unknown key and key-up messages to the host. Undo is checked
+too: an empty stack (`CanUndo` false, `Undo` returns `S_FALSE`), a write of
+the value already stored saving nothing, `Undo` restoring a coordinate, the
+grid and the view one at a time, `Reset` undone, the depth (32 states, the
+oldest dropped), the three names through `IDispatch`, and `Ctrl+Z` through
+`TranslateAccelerator`. It prints one line per check (85 checks) and exits
+non-zero if any failed.
 
 ```
-cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib
+cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
 selftest.exe
 ```

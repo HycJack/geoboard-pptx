@@ -55,6 +55,10 @@ library GeoBoardLib
         // keep their order.
         [propget, id(15), helpstring("grid step for dragging and the arrow keys, 0 = off")] HRESULT Snap([out, retval] double *value);
         [propput, id(15)] HRESULT Snap([in] double value);
+        // Undo: the last change to the construction, the view or the grid.
+        // Declared after Snap so the existing vtable slots keep their order.
+        [propget, id(16), helpstring("TRUE when Undo has something to restore")] HRESULT CanUndo([out, retval] VARIANT_BOOL *value);
+        [id(102), helpstring("Undo the last change; S_FALSE when there is nothing to undo")] HRESULT Undo(void);
     };
 
     [
@@ -67,7 +71,8 @@ library GeoBoardLib
         methods:
         // Raised after the construction changed: a drag ended, a coordinate
         // was set from automation, or Reset was called. what is one of
-        // "drag", "point", "reset".
+        // "drag", "point", "reset"; a view or grid change says "view"; an
+        // Undo says "undo".
         [id(1), helpstring("the construction changed")] void Change([in] BSTR what);
     };
 
