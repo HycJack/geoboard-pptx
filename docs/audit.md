@@ -6,7 +6,31 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-55, newest first).
+the file (findings 20-56, newest first).
+
+## Fixed (view round)
+
+### 56. A view centre past 1e15 could not be panned, and one past 1e300 ran the picture off the edge
+
+`set_view_value` refused only a non-finite `ViewCenterX`/`ViewCenterY`; a
+script could write 1e17 or 1e300. At 1e17 the ulp of the double is above the
+pan step (a tenth of the 11.6-wide view, 1.16 units), so `Ctrl`+arrows and a
+middle drag computed `cx + 1.16 == cx` in double precision and moved the view
+by nothing at all — the board itself also sat off screen — and `Load` accepted
+a view stream with such a centre, so a saved deck could reopen in that state.
+Every other number the control accepts from outside (a coordinate, a zoom, a
+grid step) is bounded; the view centre alone was not.
+
+- Fix: `ViewCenterX`/`ViewCenterY` are refused unless `coord_usable` (finite
+  and ±1e6, the same bound as a coordinate, finding 51); `Load` validates the
+  view stream's `cx`/`cy` the same way and ignores the stream when it fails,
+  leaving the default view.
+- Checked: `tools\selftest.cpp` — `a view centre past 1e6 is refused and leaves
+  the view alone` (1e7, -1e7 and 1e300 refused; cx 1.5 and cy -0.5 stay),
+  `a view centre inside the bound is accepted`, `Ctrl+Right pans a view centred
+  at the bound by a tenth of it` (999999 → 999999 + 1.16), `a view stream with
+  a centre past 1e6 loads the default view`; `145 checks, 0 failed` (was 141).
+  `scripts\smoke-test.ps1` re-run: all eighteen checks `True`.
 
 ## Fixed (in-place round)
 

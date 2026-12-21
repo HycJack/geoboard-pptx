@@ -306,6 +306,44 @@ int main(void) {
           SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 2.0),
           "a zoom outside [0.25, 8] is refused and leaves the zoom alone");
     check(FAILED(board->put_ViewCenterY(sqrt(-1.0))), "a non-finite ViewCenterY is refused");
+    // A view centre is bounded like a coordinate (finding 56): at 1e17 the pan
+    // step of a tenth of the view is below the precision of the double, so
+    // Ctrl+arrows moved nothing at all, and the board was off screen anyway.
+    check(FAILED(board->put_ViewCenterX(1e7)) && FAILED(board->put_ViewCenterX(-1e7)) &&
+          FAILED(board->put_ViewCenterY(1e300)) &&
+          SUCCEEDED(board->get_ViewCenterX(&vx)) && approx(vx, 1.5) &&
+          SUCCEEDED(board->get_ViewCenterY(&vy)) && approx(vy, -0.5),
+          "a view centre past 1e6 is refused and leaves the view alone");
+    check(SUCCEEDED(board->put_ViewCenterX(-999999.0)) &&
+          SUCCEEDED(board->put_ViewCenterX(1.5)),
+          "a view centre inside the bound is accepted");
+    {   // and a pan from the edge of the bound still moves the view
+        double px0 = 0, px1 = 0, pz = 0;
+        IOleInPlaceActiveObject *pa = NULL;
+        bool ok = SUCCEEDED(board->put_Zoom(1.0)) &&
+                  SUCCEEDED(board->put_ViewCenterX(999999.0)) &&
+                  SUCCEEDED(board->get_ViewCenterX(&px0)) &&
+                  SUCCEEDED(board->get_Zoom(&pz)) &&
+                  SUCCEEDED(board->QueryInterface(IID_IOleInPlaceActiveObject, (void **)&pa)) && pa;
+        if (ok) {
+            BYTE ks[256];
+            GetKeyboardState(ks);
+            ks[VK_CONTROL] |= 0x80;
+            SetKeyboardState(ks);
+            MSG m;
+            ZeroMemory(&m, sizeof m);
+            m.message = WM_KEYDOWN;
+            m.wParam = VK_RIGHT;
+            pa->TranslateAccelerator(&m);
+            BYTE up[256];
+            ZeroMemory(up, sizeof up);
+            SetKeyboardState(up);
+            ok = SUCCEEDED(board->get_ViewCenterX(&px1)) && approx(px1, 999999.0 + 0.1 * 11.6 / pz);
+            pa->Release();
+        }
+        check(ok, "Ctrl+Right pans a view centred at the bound by a tenth of it");
+        board->put_ViewCenterX(1.5);
+    }
     check(SUCCEEDED(board->ResetView()) && SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 1.0) &&
           SUCCEEDED(board->get_ViewCenterX(&vx)) && approx(vx, 0.0) &&
           SUCCEEDED(board->get_ViewCenterY(&vy)) && approx(vy, -0.7),
@@ -954,6 +992,32 @@ int main(void) {
                   SUCCEEDED(board->get_Radius(&hr2)) && hr2 == hr2 && hr2 > 0 && hr2 < 1e6,
                   "a points stream with a coordinate too large loads the default construction");
             huge->Release();
+        }
+        // A view stream whose centre is past the bound (finding 56): loading
+        // it would leave a view no key can pan. The whole view stream is
+        // ignored and the default view stays.
+        IStorage *offview = scratch_storage();
+        if (offview) {
+            IStream *pack = NULL;
+            double pts[8] = { -1.0, -0.5, 0.5, 1.0, 1.5, -1.0, 0.0, 2.0 };
+            double view[4] = { 1e300, -0.2, 2.0, 0.0 };
+            if (SUCCEEDED(offview->CreateStream(L"GeoBoard", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(pts, sizeof pts, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            pack = NULL;
+            if (SUCCEEDED(offview->CreateStream(L"GeoBoardView", STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &pack)) && pack) {
+                pack->Write(view, sizeof view, NULL);
+                pack->Commit(STGC_DEFAULT);
+                pack->Release();
+            }
+            double ovx = 0, ovz = 0;
+            check(SUCCEEDED(ps->Load(offview)) &&
+                  SUCCEEDED(board->get_ViewCenterX(&ovx)) && approx(ovx, 0.0) &&
+                  SUCCEEDED(board->get_Zoom(&ovz)) && approx(ovz, 1.0),
+                  "a view stream with a centre past 1e6 loads the default view");
+            offview->Release();
         }
 
         // InitNew puts a used object back in its initial state and marks it

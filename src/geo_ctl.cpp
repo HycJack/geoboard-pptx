@@ -671,10 +671,16 @@ class GeoCtl : public IOleObject,
             push_undo();
             m_view.zoom = v;
         } else if (id == DISPID_VIEW_CX) {
+            // The centre is bounded like a coordinate (finding 56): far beyond
+            // any board the doubling of a pan step is below the precision of
+            // the double, so Ctrl+arrows and the middle drag would move the
+            // view by nothing at all, and the board is off screen anyway.
+            if (!coord_usable(v)) return false;
             if (v == m_view.cx) return true;
             push_undo();
             m_view.cx = v;
         } else if (id == DISPID_VIEW_CY) {
+            if (!coord_usable(v)) return false;
             if (v == m_view.cy) return true;
             push_undo();
             m_view.cy = v;
@@ -1303,7 +1309,7 @@ class GeoCtl : public IOleObject,
             ULONG read = 0;
             if (SUCCEEDED(st->Read(v, sizeof v, &read)) &&
                 (read == 3 * sizeof(double) || read == sizeof v) &&
-                _finite(v[0]) && _finite(v[1]) && _finite(v[2]) &&
+                coord_usable(v[0]) && coord_usable(v[1]) && _finite(v[2]) &&
                 v[2] >= kZoomMin && v[2] <= kZoomMax) {
                 m_view.cx = v[0]; m_view.cy = v[1]; m_view.zoom = v[2];
                 if (read == sizeof v && snap_usable(v[3])) m_snap = v[3];

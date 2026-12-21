@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.0 — 2026-12-22
+
+- `ViewCenterX`/`ViewCenterY` are bounded to ±1e6 like a coordinate: a centre
+  at 1e17 made the pan step vanish in double precision, so `Ctrl`+arrows and a
+  middle drag moved nothing, and a saved view stream with such a centre is now
+  ignored (finding 56).
+- `tools\selftest.cpp` 141 → 145 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all eighteen checks `True`.
+
 ## 0.24.0 — 2026-12-22
 
 - `SetClientSite` leaves the in-place state whenever the site is a *different*

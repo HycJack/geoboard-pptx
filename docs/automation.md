@@ -29,6 +29,11 @@ values derived from them are read-only.
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
+`ViewCenterX`/`ViewCenterY` are refused (`E_INVALIDARG`) outside ±1e6 for the
+same reason a coordinate is: at 1e17 the pan step of a tenth of the view is
+below the precision of a double, so `Ctrl`+arrows and the middle drag moved
+nothing at all and the board was off screen. A view stream in a saved deck
+whose centre is past 1e6 loads the default view instead.
 A slide-show user can also pan with a middle-button drag (which moves
 `ViewCenterX`/`ViewCenterY`) or with `Ctrl`+arrows (a tenth of the visible
 width or height per press, a fifth with Shift; one undo step), and zoom with
@@ -187,8 +192,9 @@ another aspect with `DV_E_DVASPECT`; `Ctrl`+arrows pan the view through
 `TranslateAccelerator` (a tenth of it, a fifth with Shift, one undo step).
 A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
 magnitude above 1e6 (which would overflow the radius); through `IDispatch`
-the same refusal is `DISP_E_BADPARAMCOUNT`. It
-prints one line per check (141 checks) and exits non-zero if any failed.
+the same refusal is `DISP_E_BADPARAMCOUNT`; a view centre past 1e6 is refused
+the same way and a view stream past it loads the default view. It
+prints one line per check (145 checks) and exits non-zero if any failed.
 
 ```
 cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
