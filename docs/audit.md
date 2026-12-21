@@ -6,9 +6,36 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-52, newest first).
+the file (findings 20-53, newest first).
+
+## Fixed (size round)
+
+### 53. Huge extents and far points overflowed the pixel arithmetic
+
+`pixel_size` computed `cx * 96 / 2540` in 32-bit `long`: with an extent of
+`LONG_MAX` (a corrupted or hand-written storage, or a host that passes it)
+the product wrapped to -96, the pixel width became 0, and the old clamp turned
+the picture the host asked a huge size for into a 16-pixel square. The same
+class of overflow waited in the drawing: since finding 51 allows a coordinate
+of 1e6, a point 1e6 units from the view at zoom 8 in a tall window is more
+than 2^31 pixels away, so `(int)v.px(...)` overflowed and GDI received an
+arbitrary coordinate.
+
+- Fix: `pixel_size` uses `LONGLONG` and caps the picture at 8192 px a side
+  (2.17 m, more than the largest slide); `View::px`/`py` clamp the pixel to
+  `±1e7`, which an `int` holds. On-screen points are unaffected (the clamp is
+  far outside any window).
+- Checked: `tools\selftest.cpp` — `a LONG_MAX extent draws a capped picture,
+  not a 16-pixel square` (the EMF header frame is read back and must be at
+  most 8192 px of 0.01 mm), `the EMF is drawn with a point 1e6 units away`,
+  `Draw into a client DC still paints with a point far outside the view`
+  (the view is centred on B and the pixel at the middle of the 560x360
+  picture must be B's dot colour, not white); `129 checks, 0 failed` (was 126).
+  `scripts\smoke-test.ps1` re-run: all eighteen checks `True`.
+- Round summary: `tools\selftest.exe` → `129 checks, 0 failed`.
 
 ## Fixed (bounds round)
+
 
 ### 52. A refused coordinate answered two different codes
 

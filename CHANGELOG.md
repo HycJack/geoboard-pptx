@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.0 — 2026-12-22
+
+- `pixel_size` no longer overflows on a huge extent: it works in 64 bits and
+  caps the picture at 8192 px a side, so a `LONG_MAX` extent draws a capped
+  picture instead of a 16-pixel square (finding 53).
+- `View::px`/`py` clamp the pixel coordinate to ±1e7: a point 1e6 units from
+  the view at zoom 8 would otherwise overflow the cast to `int`.
+- `tools\selftest.cpp` 126 → 129 checks, 0 failed; `scripts\smoke-test.ps1`
+  re-run: all eighteen checks `True`.
+
 ## 0.22.0 — 2026-12-22
 
 - A coordinate write is refused when |v| > 1e6: at 1e308 the radius came out

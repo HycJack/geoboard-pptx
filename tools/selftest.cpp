@@ -46,6 +46,7 @@
 #include <ole2.h>
 #include <ocidl.h>
 #include <olectl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -944,6 +945,40 @@ int main(void) {
         board->put_Snap(0.0);
         if (b3) free(b3);
         if (b4) free(b4);
+        // A point 1e6 units from the view (the bound of finding 51) must not
+        // turn into a pixel coordinate that overflows an int: the picture is
+        // still drawn, and Draw into a client DC still works (finding 53).
+        board->put_A_X(1e6);
+        board->put_Zoom(8.0);
+        board->put_ViewCenterX(1.2);
+        board->put_ViewCenterY(1.0);
+        UINT n5 = 0;
+        BYTE *b5 = emf_bits(data, &fe, &n5);
+        check(b5 && n5 > 0, "the EMF is drawn with a point 1e6 units away");
+        if (b5) free(b5);
+        IViewObject2 *vo = NULL;
+        bool drew = false;
+        if (SUCCEEDED(board->QueryInterface(IID_IViewObject2, (void **)&vo)) && vo) {
+            HDC screen = GetDC(NULL);
+            HDC mem = CreateCompatibleDC(screen);
+            HBITMAP bmp = CreateCompatibleBitmap(screen, 560, 360);
+            HGDIOBJ oldb = SelectObject(mem, bmp);
+            RECTL br = { 0, 0, 560, 360 };
+            drew = vo->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, mem, &br, NULL, NULL, 0) == S_OK;
+            // The view is centred on B (1.2, 1.0), which therefore sits at the
+            // middle of the 560x360 picture: its point dot must be there
+            // instead of a blank canvas.
+            COLORREF c = GetPixel(mem, 280, 180);
+            drew = drew && c == RGB(37, 99, 235);
+            SelectObject(mem, oldb);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            ReleaseDC(NULL, screen);
+            vo->Release();
+        }
+        check(drew, "Draw into a client DC still paints with a point far outside the view");
+        board->Reset();
+        board->ResetView();
         data->Release();
     }
 
@@ -1043,6 +1078,36 @@ int main(void) {
               SUCCEEDED(ole->GetExtent(DVASPECT_CONTENT, &back)) &&
               back.cx == before.cx && back.cy == before.cy,
               "SetExtent refuses a zero size and keeps the old one");
+        // A huge extent must not overflow the pixel arithmetic (finding 53):
+        // LONG_MAX * 96 wrapped to a negative width, which pixel_size clamped
+        // to a 16-pixel square. The picture is capped at 8192 px a side.
+        {
+            SIZEL huge = { LONG_MAX, LONG_MAX };
+            IDataObject *d = NULL;
+            bool accepted = SUCCEEDED(ole->SetExtent(DVASPECT_CONTENT, &huge));
+            bool framed = false;
+            if (accepted && SUCCEEDED(board->QueryInterface(IID_IDataObject, (void **)&d)) && d) {
+                FORMATETC fe = { (CLIPFORMAT)CF_ENHMETAFILE, NULL, DVASPECT_CONTENT, -1, TYMED_ENHMF };
+                STGMEDIUM m;
+                memset(&m, 0, sizeof m);
+                if (SUCCEEDED(d->GetData(&fe, &m)) && m.tymed == TYMED_ENHMF && m.hEnhMetaFile) {
+                    ENHMETAHEADER eh;
+                    memset(&eh, 0, sizeof eh);
+                    if (GetEnhMetaFileHeader(m.hEnhMetaFile, sizeof eh, &eh) > 0) {
+                        long fw = eh.rclFrame.right - eh.rclFrame.left;
+                        long fh2 = eh.rclFrame.bottom - eh.rclFrame.top;
+                        // 8192 px at 96 dpi in 0.01 mm units, plus rounding.
+                        framed = fw > 0 && fw <= 8192L * 2540 / 96 + 1 &&
+                                 fh2 > 0 && fh2 <= 8192L * 2540 / 96 + 1;
+                    }
+                    ReleaseStgMedium(&m);
+                }
+                d->Release();
+            }
+            check(accepted && framed,
+                  "a LONG_MAX extent draws a capped picture, not a 16-pixel square");
+            ole->SetExtent(DVASPECT_CONTENT, &want);   // back for the checks below
+        }
         ole->Release();
     }
 

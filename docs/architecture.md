@@ -71,7 +71,7 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   `SETCLIENTSITEFIRST`, `RECOMPOSEONRESIZE`.
 - `SetExtent`/`GetExtent` exchange **HIMETRIC** (0.01 mm) for
   `DVASPECT_CONTENT` only (other aspects answer `DV_E_DVASPECT`, a non-positive
-  size `E_INVALIDARG`). The extent drives the EMF size (`pixel_size`).
+  size `E_INVALIDARG`). The extent drives the EMF size (`pixel_size`: 64-bit math, capped at 8192 px a side so a `LONG_MAX` extent cannot overflow it, finding 53).
 - `SetClientSite(NULL)` deactivates an in-place control before dropping the
   site, so its window never outlives the site. `DoVerb(OLEIVERB_OPEN)` answers
   `E_NOTIMPL` (the control has no separate-window activation); the other verbs
@@ -152,7 +152,8 @@ snapping off, empty history, no selection, no drag or pan in progress;
 `ViewState { cx, cy, zoom }` feeds `make_view(w, h, vs)`: the world box is
 `kViewW / zoom` by `kViewH / zoom` around the centre, and `view_scale` gives
 pixels per unit. `px`/`py` place a world point in the client area with the
-same box centred in the control; `view_to_world` is their inverse, used by
+letterbox offset; the result is clamped to ±1e7 px so a point arbitrarily far
+outside the view cannot overflow the cast to `int` (finding 53). `view_to_world` is their inverse, used by
 dragging and by zoom-about-cursor. `zoom_about(w, h, x, y, zoom)` computes
 the world point under the pixel first, then sets the centre so that point
 stays under it; the wheel scales the zoom by `1.2^steps`, and a middle-button

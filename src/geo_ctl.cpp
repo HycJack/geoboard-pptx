@@ -123,9 +123,26 @@ struct View {
     int w, h;
     float s;                 // pixels per unit
 
-    float px(double x) const { return (float)((x - x0) * s + (w - (x1 - x0) * s) / 2); }
-    float py(double y) const { return (float)((y1 - y) * s + (h - (y1 - y0) * s) / 2); }
+    // A world point can be 1e6 units from the view (finding 51 allows that),
+    // and at zoom 8 a wide window turns that into more than 2^31 pixels: the
+    // cast to int then overflows and GDI gets a random coordinate. The pixel
+    // is clamped to a range an int holds; the point is off the canvas either
+    // way.
+    static const double kPixelLimit;
+    float px(double x) const {
+        double v = (x - x0) * s + (w - (x1 - x0) * s) / 2;
+        if (v > kPixelLimit) v = kPixelLimit;
+        if (v < -kPixelLimit) v = -kPixelLimit;
+        return (float)v;
+    }
+    float py(double y) const {
+        double v = (y1 - y) * s + (h - (y1 - y0) * s) / 2;
+        if (v > kPixelLimit) v = kPixelLimit;
+        if (v < -kPixelLimit) v = -kPixelLimit;
+        return (float)v;
+    }
 };
+const double View::kPixelLimit = 1e7;
 
 // pixels per world unit for a zoom; independent of the centre
 static double view_scale(int w, int h, double zoom) {
@@ -1349,13 +1366,22 @@ class GeoCtl : public IOleObject,
         ReleaseDC(NULL, ref);
         return emf;
     }
+    // The picture the slide holds: the extent in HIMETRIC (0.01 mm) at 96 dpi.
+    // The arithmetic is done in 64 bits and the result is capped at 8192 px a
+    // side: an extent of LONG_MAX (finding 53) overflowed the 32-bit
+    // multiplication and a negative pixel width was clamped to 16, so the
+    // picture the host asked a huge size for came out a 16-pixel square. 8192
+    // px is 2.17 m, more than the largest slide.
+    static const long kMaxPixels = 8192;
     void pixel_size(int *w, int *h) const {
-        long cx = m_extent.cx, cy = m_extent.cy;
-        if (cx <= 0) cx = 560 * 2540 / 96;
-        if (cy <= 0) cy = 360 * 2540 / 96;
-        long pw = cx * 96 / 2540, ph = cy * 96 / 2540;
+        LONGLONG cx = m_extent.cx, cy = m_extent.cy;
+        if (cx <= 0) cx = 560LL * 2540 / 96;
+        if (cy <= 0) cy = 360LL * 2540 / 96;
+        LONGLONG pw = cx * 96 / 2540, ph = cy * 96 / 2540;
         if (pw < 16) pw = 16;
         if (ph < 16) ph = 16;
+        if (pw > kMaxPixels) pw = kMaxPixels;
+        if (ph > kMaxPixels) ph = kMaxPixels;
         *w = (int)pw;
         *h = (int)ph;
     }
