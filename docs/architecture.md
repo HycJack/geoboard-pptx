@@ -224,7 +224,12 @@ outside the view cannot overflow the cast to `int` (finding 53). `view_to_world`
 dragging and by zoom-about-cursor. `zoom_about(w, h, x, y, zoom)` computes
 the world point under the pixel first, then sets the centre so that point
 stays under it; the wheel scales the zoom by `1.2^steps`, and a middle-button
-drag shifts the centre by the cursor delta divided by the scale.
+drag shifts the centre by the cursor delta divided by the scale. A centre the
+control moves itself is held to `±1e6` by `clamped_center` (finding 75): a
+centre past the bound would be written to the presentation and then refused by
+`Load`, so the deck would reopen at the default view. A pan that cannot move
+the view any further (already at the bound) is no change: no undo step and no
+`Change("view")`.
 
 ## Drag handling
 

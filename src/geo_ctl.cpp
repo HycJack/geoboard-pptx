@@ -115,6 +115,15 @@ static bool snap_usable(double v) {
 // zoom 1, so 1e6 is far outside anything a board draws.
 static const double kCoordMax = 1e6;
 static bool coord_usable(double v) { return _finite(v) && v >= -kCoordMax && v <= kCoordMax; }
+// A view centre the control moves itself (a pan or a zoom) is held to the same
+// bound a property put is (finding 56): a centre past it would be saved into
+// the presentation and then refused by Load, so the deck would reopen at the
+// default view instead of the one the user left (finding 75).
+static double clamped_center(double v) {
+    if (v > kCoordMax) return kCoordMax;
+    if (v < -kCoordMax) return -kCoordMax;
+    return v;
+}
 
 // Undo: the previous construction, view and grid step. The stack lives in the
 // control (not in the slide), so it survives a save but not a reload.
@@ -895,8 +904,8 @@ class GeoCtl : public IOleObject,
     // Shift) in the direction of the key, so a show can be looked around
     // without a middle button. One undo step, one Change("view").
     bool pan_view(double dx, double dy) {
-        double nx = m_view.cx + dx * (kViewW / m_view.zoom);
-        double ny = m_view.cy + dy * (kViewH / m_view.zoom);
+        double nx = clamped_center(m_view.cx + dx * (kViewW / m_view.zoom));
+        double ny = clamped_center(m_view.cy + dy * (kViewH / m_view.zoom));
         if (nx == m_view.cx && ny == m_view.cy) return false;
         cancel_gesture();
         push_undo();
@@ -1045,8 +1054,8 @@ class GeoCtl : public IOleObject,
         double halfw = kViewW / (2 * zoom), halfh = kViewH / (2 * zoom);
         double offx = (w - 2 * halfw * s) / 2, offy = (h - 2 * halfh * s) / 2;
         m_view.zoom = zoom;
-        m_view.cx = anchor.x + halfw - (x - offx) / s;
-        m_view.cy = anchor.y - halfh + (y - offy) / s;
+        m_view.cx = clamped_center(anchor.x + halfw - (x - offx) / s);
+        m_view.cy = clamped_center(anchor.y - halfh + (y - offy) / s);
         changed_view();
     }
     // A change that leaves the state as it was is no change: no undo step, no
@@ -2504,10 +2513,16 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             View v = make_view(cw, ch, m_view);
             int x = (int)(short)LOWORD(lp), y = (int)(short)HIWORD(lp);
             if (x == m_panx && y == m_pany) return 0;
-            if (!m_panPushed) { push_undo(); m_panPushed = true; }
-            m_view.cx -= (x - m_panx) / v.s;
-            m_view.cy += (y - m_pany) / v.s;
+            // The centre is clamped like one from automation (finding 75); a
+            // pan that cannot move the view any further is no change, so it
+            // takes no undo step and raises no Change("view").
+            double nx = clamped_center(m_view.cx - (x - m_panx) / v.s);
+            double ny = clamped_center(m_view.cy + (y - m_pany) / v.s);
             m_panx = x; m_pany = y;
+            if (nx == m_view.cx && ny == m_view.cy) return 0;
+            if (!m_panPushed) { push_undo(); m_panPushed = true; }
+            m_view.cx = nx;
+            m_view.cy = ny;
             m_dirty = TRUE;
             InvalidateRect(m_hwnd, NULL, FALSE);
             return 0;

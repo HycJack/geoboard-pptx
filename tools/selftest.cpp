@@ -422,11 +422,14 @@ int main(void) {
     check(SUCCEEDED(board->put_ViewCenterX(-999999.0)) &&
           SUCCEEDED(board->put_ViewCenterX(1.5)),
           "a view centre inside the bound is accepted");
-    {   // and a pan from the edge of the bound still moves the view
+    {   // and a pan from inside the bound still moves the view by a tenth of it,
+        // while one that would pass the bound stops at the bound itself (finding
+        // 75): a view centre past 1e6 is saved in the deck but refused by Load,
+        // so the deck reopened at the default view instead of this one.
         double px0 = 0, px1 = 0, pz = 0;
         IOleInPlaceActiveObject *pa = NULL;
         bool ok = SUCCEEDED(board->put_Zoom(1.0)) &&
-                  SUCCEEDED(board->put_ViewCenterX(999999.0)) &&
+                  SUCCEEDED(board->put_ViewCenterX(999990.0)) &&
                   SUCCEEDED(board->get_ViewCenterX(&px0)) &&
                   SUCCEEDED(board->get_Zoom(&pz)) &&
                   SUCCEEDED(board->QueryInterface(IID_IOleInPlaceActiveObject, (void **)&pa)) && pa;
@@ -443,10 +446,69 @@ int main(void) {
             BYTE up[256];
             ZeroMemory(up, sizeof up);
             SetKeyboardState(up);
-            ok = SUCCEEDED(board->get_ViewCenterX(&px1)) && approx(px1, 999999.0 + 0.1 * 11.6 / pz);
-            pa->Release();
+            ok = SUCCEEDED(board->get_ViewCenterX(&px1)) && approx(px1, 999990.0 + 0.1 * 11.6 / pz);
         }
-        check(ok, "Ctrl+Right pans a view centred at the bound by a tenth of it");
+        check(ok, "Ctrl+Right pans a view centred near the bound by a tenth of it");
+        if (ok) {
+            BYTE ks[256];
+            ok = SUCCEEDED(board->put_ViewCenterX(999999.0));
+            GetKeyboardState(ks);
+            ks[VK_CONTROL] |= 0x80;
+            SetKeyboardState(ks);
+            MSG m;
+            ZeroMemory(&m, sizeof m);
+            m.message = WM_KEYDOWN;
+            m.wParam = VK_RIGHT;
+            pa->TranslateAccelerator(&m);
+            BYTE up[256];
+            ZeroMemory(up, sizeof up);
+            SetKeyboardState(up);
+            ok = ok && SUCCEEDED(board->get_ViewCenterX(&px1)) && approx(px1, 1e6);
+        }
+        check(ok, "a Ctrl+Right pan that would pass the bound stops at it");
+        {   // What the control saves is what it loads back: save the view at the
+            // bound, reset the view, load the storage again.
+            double sx0 = 0, sz0 = 0;
+            IPersistStorage *psv = NULL;
+            IStorage *stgv = scratch_storage();
+            bool ok2 = stgv != NULL &&
+                       SUCCEEDED(board->QueryInterface(IID_IPersistStorage, (void **)&psv)) && psv;
+            if (ok2) {
+                ok2 = SUCCEEDED(psv->Save(stgv, TRUE));
+                board->ResetView();
+                double midx = 0;
+                board->get_ViewCenterX(&midx);
+                HRESULT hl = ok2 ? psv->Load(stgv) : E_FAIL;
+                ok2 = SUCCEEDED(hl) && approx(midx, 0.0) &&
+                      SUCCEEDED(board->get_ViewCenterX(&sx0)) && approx(sx0, 1e6) &&
+                      SUCCEEDED(board->get_Zoom(&sz0)) && approx(sz0, 1.0);
+            }
+            check(ok2, "a view centre the control panned to at the bound saves and loads back");
+            if (psv) psv->Release();
+            if (stgv) stgv->Release();
+        }
+        {   // and a pan back inward from the bound still moves the view
+            double inx = 0;
+            bool ok3 = SUCCEEDED(board->put_ViewCenterX(1e6)) &&
+                       SUCCEEDED(board->get_ViewCenterX(&inx)) && approx(inx, 1e6);
+            if (ok3) {
+                BYTE ks[256];
+                GetKeyboardState(ks);
+                ks[VK_CONTROL] |= 0x80;
+                SetKeyboardState(ks);
+                MSG m;
+                ZeroMemory(&m, sizeof m);
+                m.message = WM_KEYDOWN;
+                m.wParam = VK_LEFT;
+                pa->TranslateAccelerator(&m);
+                BYTE up[256];
+                ZeroMemory(up, sizeof up);
+                SetKeyboardState(up);
+                ok3 = SUCCEEDED(board->get_ViewCenterX(&inx)) && approx(inx, 1e6 - 0.1 * 11.6);
+            }
+            check(ok3, "Ctrl+Left pans a view centred at the bound back inward");
+        }
+        if (pa) pa->Release();
         board->put_ViewCenterX(1.5);
     }
     check(SUCCEEDED(board->ResetView()) && SUCCEEDED(board->get_Zoom(&zoom)) && approx(zoom, 1.0) &&
@@ -2320,6 +2382,42 @@ int main(void) {
                 board->get_A_X(&afterU2);
                 check(approx(afterU1, dragA) && approx(zoomU1, 1.0) && approx(afterU2, -1.6),
                       "the automation zoom and the drag are two undo steps (finding 67)");
+            }
+            // A pan or a zoom moves the view centre the way a property put does,
+            // and to the same bound (finding 75): a centre past 1e6 is saved in
+            // the deck and then refused by Load, so the deck reopened at the
+            // default view.
+            {
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                double px = 0, pz = 0;
+                bool okm = SUCCEEDED(board->put_Zoom(1.0)) &&
+                           SUCCEEDED(board->put_ViewCenterX(1e6)) &&
+                           SUCCEEDED(board->get_Zoom(&pz)) && approx(pz, 1.0);
+                VARIANT_BOOL cuBefore = VARIANT_FALSE, cuAfter = VARIANT_TRUE;
+                board->get_CanUndo(&cuBefore);
+                RECT r6 = { 10, 20, 310, 220 };
+                ipo->SetObjectRects(&r6, &r6);
+                // a middle drag to the left would carry the centre past the bound
+                SendMessageA(wnd2, WM_MBUTTONDOWN, MK_MBUTTON, MAKELPARAM(150, 100));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_MBUTTON, MAKELPARAM(50, 100));
+                SendMessageA(wnd2, WM_MBUTTONUP, 0, MAKELPARAM(50, 100));
+                board->get_ViewCenterX(&px);
+                board->get_Zoom(&pz);
+                board->get_CanUndo(&cuAfter);
+                check(okm && approx(px, 1e6) && approx(pz, 1.0) && cuAfter == cuBefore,
+                      "a middle-button pan out of a view centred at the bound stops at the bound");
+                // the wheel about the right edge: zoom 1.2 about a cursor more
+                // than half a view to the right would carry the centre past it
+                POINT wpt = { 299, 100 };
+                ClientToScreen(wnd2, &wpt);
+                SendMessageA(wnd2, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA),
+                             MAKELPARAM(wpt.x, wpt.y));
+                board->get_ViewCenterX(&px);
+                board->get_Zoom(&pz);
+                check(approx(px, 1e6) && approx(pz, 1.2),
+                      "a wheel zoom about the edge of a view centred at the bound keeps the centre at the bound");
             }
             board->Reset();
             board->ResetView();

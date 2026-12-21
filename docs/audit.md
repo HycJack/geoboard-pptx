@@ -6,7 +6,31 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-74, newest first).
+the file (findings 20-75, newest first).
+
+## Fixed (view bound round)
+
+### 75. A pan or zoom past the view bound produced a view the deck could not load back
+
+`ViewCenterX`/`ViewCenterY` are bounded to ±1e6 (finding 56), and `Load`
+ignores a view stream whose centre is outside it. The operations that move the
+view themselves did not hold to that bound: `Ctrl`+Right from
+`ViewCenterX = 999999` set 1000000.16, a middle drag or a wheel zoom about the
+edge moved the centre further the same way. The control then saved a view it
+refuses on load, so the deck reopened at the default view instead of the one
+the user left — measured in the self test: the storage held 1000000.16 and
+after `Load` the centre was back at 0.0 at zoom 1.
+
+- Fix: `clamped_center` holds the centre to ±1e6 in `pan_view`, `zoom_about`
+  and the middle-drag `WM_MOUSEMOVE`; a pan that cannot move the view any
+  further is no change at all (no undo step, no `Change("view")`).
+- Checked: `tools\selftest.cpp` (255 → 265 checks, 0 failed) — a pan from
+  inside the bound still moves by a tenth, a `Ctrl`+Right pan that would pass
+  the bound stops at 1e6, the view at the bound saves and loads back, a
+  `Ctrl`+Left from the bound moves inward, a middle-button drag and a wheel
+  zoom about the edge of a view at the bound both keep the centre at 1e6 (the
+  wheel still zooms to 1.2). Against the 0.45.0 DLL four of the five fail
+  (`265 checks, 4 failed`). Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (IDispatch arguments round)
 

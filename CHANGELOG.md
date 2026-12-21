@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.46.0 — 2026-12-22
+
+- A pan (`Ctrl`+arrows or a middle-button drag) or a wheel zoom about the
+  cursor now stops the view centre at the ±1e6 bound a property put and `Load`
+  hold to (finding 75). Before, the control could set a centre past the bound,
+  save it into the presentation, and then refuse it on load, so the deck
+  reopened at the default view; a pan at the bound is now no change (no undo
+  step, no event).
+- `tools\selftest.cpp` 255 → 265 checks, 0 failed (four fail against the
+  0.45.0 DLL: `265 checks, 4 failed`). Smoke all twenty-one checks `True`.
+
 ## 0.45.0 — 2026-12-22
 
 - `IDispatch::Invoke` now checks the argument count before doing any work
