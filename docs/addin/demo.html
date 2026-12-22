@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoBoard — Office.js content add-in demo</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --ink: #1e293b;
+    --muted: #64748b;
+    --line: #dbe3ec;
+    --grid: #eef2f7;
+    --axis: #cbd5e1;
+    --blue: #2563eb;
+    --sky: #0ea5e9;
+    --amber: #f59e0b;
+    --face: #ffffff;
+    --edge: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--edge);
+    background: var(--face);
+    flex: none;
+  }
+  header h1 {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 8px 0 0;
+    white-space: nowrap;
+  }
+  button {
+    font: inherit;
+    color: var(--ink);
+    background: var(--face);
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  button:hover { background: #f1f5f9; }
+  button:active { background: #e2e8f0; }
+  #meta {
+    margin-left: auto;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #board {
+    flex: 1;
+    width: 100%;
+    display: block;
+    touch-action: none;
+    cursor: default;
+  }
+  footer {
+    flex: none;
+    padding: 4px 10px;
+    border-top: 1px solid var(--edge);
+    background: var(--face);
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>GeoBoard</h1>
+  <button id="btn-reset" title="Reset the construction (R)">Reset</button>
+  <button id="btn-fit" title="Frame the construction (F)">Fit</button>
+  <span id="meta">starting&hellip;</span>
+</header>
+<canvas id="board"></canvas>
+<footer id="hint">Drag A–D to move them; the circle, the line and E/F follow. Tab selects a point, arrows nudge it, R resets, F frames.</footer>
+
+<script>
+/* A self-contained geometry board, the demo payload of the Office.js content
+ * add-in. It needs nothing but this file: no framework, no GeoGebra, no CUI.
+ * The construction is the same one the GeoBoard ActiveX control draws: free
+ * points A, B, C, D; segment AB; line CD; circle centred at A through B; E and
+ * F, the intersections of the line with the circle.
+ *
+ * Office.js is used for three things only:
+ *   - Office.onReady() tells us the host (PowerPoint) and that we are running
+ *     inside a document, not in a plain browser;
+ *   - Office.context.document.settings stores the construction in the
+ *     presentation itself, so it travels with the .pptx;
+ *   - settings.saveAsync() persists it when the container saves.
+ * Outside Office (a plain browser) the same page keeps its state in
+ * localStorage, so the file can be checked without PowerPoint. */
+(function () {
+  'use strict';
+
+  var DEFAULT_PTS = [
+    { x: -1.6, y: -0.9 },
+    { x: 1.2, y: 1.4 },
+    { x: 2.2, y: -1.6 },
+    { x: -0.4, y: 2.6 }
+  ];
+  var NAMES = ['A', 'B', 'C', 'D', 'E', 'F'];
+  var STORE_KEY = 'geoboard';
+
+  var state = {
+    pts: clone(DEFAULT_PTS),
+    view: { cx: 0, cy: 0, zoom: 1 },
+    selected: -1,
+    drag: -1
+  };
+
+  var officeInfo = null;       // { host, platform } once Office.onReady resolved
+  var officeSettings = null;   // Office.context.document.settings, or null
+  var saveTimer = 0;
+
+  var canvas = document.getElementById('board');
+  var ctx = canvas.getContext('2d');
+  var meta = document.getElementById('meta');
+  var hint = document.getElementById('hint');
+  var cssW = 0, cssH = 0, dpr = 1;
+
+  function clone(pts) {
+    return pts.map(function (p) { return { x: p.x, y: p.y }; });
+  }
+
+  /* ---------- view / coordinate mapping -------------------------------- */
+
+  function baseScale(w, h) { return Math.min(w, h) / 5.6; }
+
+  function toScreen(p, w, h) {
+    var s = baseScale(w, h) * state.view.zoom;
+    return {
+      x: w / 2 + (p.x - state.view.cx) * s,
+      y: h / 2 - (p.y - state.view.cy) * s
+    };
+  }
+
+  function toWorld(sx, sy, w, h) {
+    var s = baseScale(w, h) * state.view.zoom;
+    return {
+      x: state.view.cx + (sx - w / 2) / s,
+      y: state.view.cy - (sy - h / 2) / s
+    };
+  }
+
+  /* The world rectangle the canvas shows, so the line and the grid can be
+   * clipped to it. */
+  function worldBounds(w, h) {
+    var s = baseScale(w, h) * state.view.zoom;
+    return {
+      x0: state.view.cx - (w / 2) / s,
+      x1: state.view.cx + (w / 2) / s,
+      y0: state.view.cy - (h / 2) / s,
+      y1: state.view.cy + (h / 2) / s
+    };
+  }
+
+  /* ---------- geometry -------------------------------------------------- */
+
+  /* Circle of radius r centred at A, intersected with the infinite line CD. */
+  function intersections(pts) {
+    var A = pts[0], B = pts[1], C = pts[2], D = pts[3];
+    var r = Math.hypot(B.x - A.x, B.y - A.y);
+    var vx = D.x - C.x, vy = D.y - C.y;
+    var fx = C.x - A.x, fy = C.y - A.y;
+    var a = vx * vx + vy * vy;
+    var E = null, F = null;
+    if (a > 1e-12) {
+      var b = 2 * (fx * vx + fy * vy);
+      var c = fx * fx + fy * fy - r * r;
+      var disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        var root = Math.sqrt(disc);
+        var t1 = (-b - root) / (2 * a);
+        var t2 = (-b + root) / (2 * a);
+        E = { x: C.x + t1 * vx, y: C.y + t1 * vy };
+        if (root > 1e-6) F = { x: C.x + t2 * vx, y: C.y + t2 * vy };
+      }
+    }
+    return { r: r, E: E, F: F };
+  }
+
+  /* Liang–Barsky: clip the line through p0 and p1 to the world rectangle. */
+  function clipLine(p0, p1, b) {
+    var dx = p1.x - p0.x, dy = p1.y - p0.y;
+    var p = [-dx, dx, -dy, dy];
+    var q = [p0.x - b.x0, b.x1 - p0.x, p0.y - b.y0, b.y1 - p0.y];
+    var t0 = 0, t1 = 1;
+    for (var i = 0; i < 4; i++) {
+      if (Math.abs(p[i]) < 1e-12) {
+        if (q[i] < 0) return null;
+      } else {
+        var r = q[i] / p[i];
+        if (p[i] < 0) {
+          if (r > t1) return null;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return null;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return [
+      { x: p0.x + t0 * dx, y: p0.y + t0 * dy },
+      { x: p0.x + t1 * dx, y: p0.y + t1 * dy }
+    ];
+  }
+
+  /* ---------- painting -------------------------------------------------- */
+
+  function gridStep(zoom) {
+    /* Halve the step as the view zooms in so the grid stays roughly constant
+     * on screen; 0.5 world units at zoom 1. */
+    var step = 0.5;
+    while (step * zoom < 0.22 && step > 1e-4) step /= 2;
+    while (step * zoom > 0.9) step *= 2;
+    return step;
+  }
+
+  function draw() {
+    if (!cssW || !cssH) return;
+    var w = cssW, h = cssH;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var b = worldBounds(w, h);
+    var g = intersections(state.pts);
+
+    /* grid and axes */
+    var step = gridStep(state.view.zoom);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#eef2f7';
+    ctx.beginPath();
+    var x0 = Math.ceil(b.x0 / step) * step;
+    for (var gx = x0; gx <= b.x1; gx += step) {
+      var sp = toScreen({ x: gx, y: 0 }, w, h);
+      ctx.moveTo(Math.round(sp.x) + 0.5, 0);
+      ctx.lineTo(Math.round(sp.x) + 0.5, h);
+    }
+    var y0 = Math.ceil(b.y0 / step) * step;
+    for (var gy = y0; gy <= b.y1; gy += step) {
+      var sq = toScreen({ x: 0, y: gy }, w, h);
+      ctx.moveTo(0, Math.round(sq.y) + 0.5);
+      ctx.lineTo(w, Math.round(sq.y) + 0.5);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.beginPath();
+    var ox = toScreen({ x: 0, y: 0 }, w, h);
+    ctx.moveTo(Math.round(ox.x) + 0.5, 0);
+    ctx.lineTo(Math.round(ox.x) + 0.5, h);
+    ctx.moveTo(0, Math.round(ox.y) + 0.5);
+    ctx.lineTo(w, Math.round(ox.y) + 0.5);
+    ctx.stroke();
+
+    /* line CD, clipped to the view */
+    var C = state.pts[2], D = state.pts[3];
+    var clipped = clipLine(C, D, b);
+    if (clipped) {
+      var p0 = toScreen(clipped[0], w, h);
+      var p1 = toScreen(clipped[1], w, h);
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+
+    /* circle centred at A through B */
+    var A = state.pts[0], B = state.pts[1];
+    var sa = toScreen(A, w, h);
+    var s = baseScale(w, h) * state.view.zoom;
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sa.x, sa.y, g.r * s, 0, Math.PI * 2);
+    ctx.stroke();
+
+    /* segment AB */
+    var sb = toScreen(B, w, h);
+    ctx.beginPath();
+    ctx.moveTo(sa.x, sa.y);
+    ctx.lineTo(sb.x, sb.y);
+    ctx.stroke();
+
+    /* dependent points E and F */
+    var dep = [g.E, g.F];
+    for (var d = 0; d < dep.length; d++) {
+      if (!dep[d]) continue;
+      var pd = toScreen(dep[d], w, h);
+      ctx.beginPath();
+      ctx.arc(pd.x, pd.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      label(dep[d], NAMES[4 + d], w, h, 16);
+    }
+
+    /* free points, with the selection ring the ActiveX control draws */
+    for (var i = 0; i < 4; i++) {
+      var p = toScreen(state.pts[i], w, h);
+      if (i === state.selected) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#2563eb';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      label(state.pts[i], NAMES[i], w, h);
+    }
+  }
+
+  function label(p, text, w, h, below) {
+    var s = toScreen(p, w, h);
+    ctx.font = '600 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#1e293b';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    /* dependent points sit wherever the construction puts them, often right
+     * next to a free point; their label goes below-right, the free points'
+     * above-right, so D and F do not print on top of each other. */
+    ctx.fillText(text, s.x + 10, below ? s.y + 18 : s.y - 8);
+  }
+
+  /* ---------- persistence ----------------------------------------------- */
+
+  function setMeta() {
+    var host = (officeInfo && officeInfo.host)
+      ? officeInfo.host + ' (' + (officeInfo.platform || 'unknown') + ')'
+      : 'plain browser';
+    var store = officeSettings ? 'document settings' : 'localStorage';
+    var sel = state.selected >= 0 ? 'selected ' + NAMES[state.selected] : 'no selection';
+    meta.textContent = host + ' \u00b7 ' + store + ' \u00b7 ' + sel;
+  }
+
+  function loadState() {
+    var raw = null;
+    if (officeSettings) {
+      try { raw = officeSettings.get(STORE_KEY); } catch (e) { raw = null; }
+    }
+    if (!raw) {
+      try { raw = window.localStorage.getItem(STORE_KEY); } catch (e) { raw = null; }
+    }
+    if (!raw) return;
+    try {
+      var saved = JSON.parse(raw);
+      if (saved && Array.isArray(saved.pts) && saved.pts.length === 4) {
+        var ok = saved.pts.every(function (p) {
+          return p && typeof p.x === 'number' && typeof p.y === 'number' &&
+            isFinite(p.x) && isFinite(p.y);
+        });
+        if (ok) {
+          state.pts = clone(saved.pts);
+          if (saved.view && typeof saved.view.cx === 'number' &&
+              typeof saved.view.cy === 'number' && typeof saved.view.zoom === 'number' &&
+              isFinite(saved.view.cx) && isFinite(saved.view.cy) &&
+              saved.view.zoom > 0 && saved.view.zoom < 64) {
+            state.view.cx = saved.view.cx;
+            state.view.cy = saved.view.cy;
+            state.view.zoom = saved.view.zoom;
+          }
+        }
+      }
+    } catch (e) { /* malformed state: keep the default construction */ }
+  }
+
+  function saveState() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    var json = JSON.stringify({ v: 1, pts: state.pts, view: state.view });
+    if (officeSettings) {
+      try {
+        officeSettings.set(STORE_KEY, json);
+        officeSettings.saveAsync(function (res) {
+          var ok = res && res.status === Office.AsyncResultStatus.Succeeded;
+          setMeta();
+          meta.textContent += ok ? ' \u00b7 saved' : ' \u00b7 SAVE FAILED';
+        });
+        return;
+      } catch (e) { /* fall through to localStorage */ }
+    }
+    try { window.localStorage.setItem(STORE_KEY, json); } catch (e) {}
+    setMeta();
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveState, 400);
+  }
+
+  /* ---------- view commands --------------------------------------------- */
+
+  function fitView() {
+    if (!cssW || !cssH) return;
+    var A = state.pts[0], B = state.pts[1];
+    var r = Math.hypot(B.x - A.x, B.y - A.y);
+    var minx = A.x - r, maxx = A.x + r;
+    var miny = A.y - r, maxy = A.y + r;
+    for (var i = 0; i < 4; i++) {
+      minx = Math.min(minx, state.pts[i].x); maxx = Math.max(maxx, state.pts[i].x);
+      miny = Math.min(miny, state.pts[i].y); maxy = Math.max(maxy, state.pts[i].y);
+    }
+    var bw = Math.max(maxx - minx, 0.5), bh = Math.max(maxy - miny, 0.5);
+    var want = Math.min(cssW / (bw * 1.3), cssH / (bh * 1.3));
+    state.view.cx = (minx + maxx) / 2;
+    state.view.cy = (miny + maxy) / 2;
+    state.view.zoom = Math.max(0.3, Math.min(8, want / baseScale(cssW, cssH)));
+    draw();
+    scheduleSave();
+  }
+
+  function resetBoard() {
+    state.pts = clone(DEFAULT_PTS);
+    state.view = { cx: 0, cy: 0, zoom: 1 };
+    state.selected = -1;
+    draw();
+    scheduleSave();
+  }
+
+  /* ---------- input ------------------------------------------------------ */
+
+  function pointerPos(e) {
+    var rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function nearest(wx, wy, w, h) {
+    var best = -1, bestD = 18;
+    for (var i = 0; i < 4; i++) {
+      var p = toScreen(state.pts[i], w, h);
+      var d = Math.hypot(p.x - wx, p.y - wy);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    var p = pointerPos(e);
+    var hit = nearest(p.x, p.y, cssW, cssH);
+    state.selected = hit;
+    if (hit >= 0) {
+      state.drag = hit;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    draw();
+    setMeta();
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (state.drag < 0) return;
+    var p = pointerPos(e);
+    state.pts[state.drag] = toWorld(p.x, p.y, cssW, cssH);
+    draw();
+  });
+
+  function endDrag() {
+    if (state.drag >= 0) { state.drag = -1; scheduleSave(); }
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  window.addEventListener('keydown', function (e) {
+    var step = e.shiftKey ? 0.5 : 0.1;
+    var moved = false;
+    if (e.key === 'Tab') {
+      state.selected = (state.selected + 1) % 4;
+      e.preventDefault();
+    } else if (e.key === 'ArrowLeft' && state.selected >= 0) {
+      state.pts[state.selected].x -= step; moved = true; e.preventDefault();
+    } else if (e.key === 'ArrowRight' && state.selected >= 0) {
+      state.pts[state.selected].x += step; moved = true; e.preventDefault();
+    } else if (e.key === 'ArrowUp' && state.selected >= 0) {
+      state.pts[state.selected].y += step; moved = true; e.preventDefault();
+    } else if (e.key === 'ArrowDown' && state.selected >= 0) {
+      state.pts[state.selected].y -= step; moved = true; e.preventDefault();
+    } else if (e.key === 'r' || e.key === 'R') {
+      resetBoard(); setMeta(); return;
+    } else if (e.key === 'f' || e.key === 'F') {
+      fitView(); return;
+    } else if (e.key === 'Escape') {
+      state.selected = -1;
+    }
+    if (moved) { draw(); scheduleSave(); }
+    if (e.key === 'Tab' || e.key === 'Escape' || moved) setMeta();
+  });
+
+  /* ---------- sizing ------------------------------------------------------ */
+
+  function resize() {
+    var rect = canvas.getBoundingClientRect();
+    cssW = Math.max(1, Math.round(rect.width));
+    cssH = Math.max(1, Math.round(rect.height));
+    dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    draw();
+    setMeta();
+  }
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(resize).observe(canvas);
+  } else {
+    window.addEventListener('resize', resize);
+  }
+
+  /* ---------- host detection and start-up -------------------------------- */
+
+  document.getElementById('btn-reset').addEventListener('click', function () {
+    resetBoard(); setMeta();
+  });
+  document.getElementById('btn-fit').addEventListener('click', function () {
+    fitView();
+  });
+
+  /* Test hook for selftest.html: the state, the mapping and the construction
+   * the page shows. The add-in itself never calls it. */
+  window.__geoboard = {
+    state: function () { return JSON.parse(JSON.stringify(state)); },
+    toScreen: function (i) { return toScreen(state.pts[i], cssW, cssH); },
+    intersections: function () { var g = intersections(state.pts); return { r: g.r, E: g.E, F: g.F }; }
+  };
+
+  function start() {
+    resize();
+    loadState();
+    draw();
+    setMeta();
+  }
+
+  if (typeof Office !== 'undefined' && Office.onReady) {
+    /* Office.onReady resolves once office.js has talked to the host. Outside a
+     * host it never resolves, so a timeout keeps the page usable in a plain
+     * browser. */
+    var timedOut = false;
+    var timer = setTimeout(function () { timedOut = true; start(); }, 4000);
+    Office.onReady(function (info) {
+      if (timedOut) return;
+      clearTimeout(timer);
+      officeInfo = info || {};
+      try {
+        if (Office.context && Office.context.document &&
+            Office.context.document.settings) {
+          officeSettings = Office.context.document.settings;
+        }
+      } catch (e) { officeSettings = null; }
+      start();
+    });
+  } else {
+    start();
+  }
+})();
+</script>
+</body>
+</html>

@@ -113,6 +113,17 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   the intersections E and F (`x, y`, or `none` when line CD misses the circle,
   and `none` for F at a tangent) as read-only labels.
 
+## Office.js content add-in
+
+The interactive route that does not depend on Microsoft's deprecated ActiveX
+is a content add-in: the same construction as a live web page placed on a
+slide. `docs/addin/` holds a working demo — `demo.html` (canvas drawing, drag,
+Tab/arrows, Reset, Fit), `manifest.xml` (the add-in), `selftest.html`
+(headless checks, 16 PASS in a browser). `Office.context.document.settings`
+keeps the construction inside the presentation. See
+[`docs/officejs-addin.md`](docs/officejs-addin.md) for what is checked and the
+one thing left to measure in PowerPoint (mouse input during a slide show).
+
 ## What does not
 
 - The construction is fixed: four points, the circle, the line and its two

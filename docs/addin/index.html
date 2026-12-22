@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoBoard — setup</title>
+<style>
+  body { margin: 0; padding: 28px; background: #f8fafc; color: #1e293b;
+         font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p.lead { color: #64748b; margin: 0 0 22px; }
+  section { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+            padding: 16px 20px; margin: 0 0 16px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  ol { margin: 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
+  a { color: #2563eb; }
+  .tag { display: inline-block; font-size: 12px; color: #64748b;
+         border: 1px solid #e2e8f0; border-radius: 999px; padding: 0 8px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GeoBoard content add-in <span class="tag">demo</span></h1>
+  <p class="lead">A geometry board that lives on a PowerPoint slide: drag A&ndash;D in a
+     slide show and the circle, the line and E/F follow. The page is
+     <a href="demo.html">demo.html</a>; the manifest is <code>manifest.xml</code>.
+     Everything is static &mdash; host this folder on any HTTPS server.</p>
+
+  <section>
+    <h2>Run it in PowerPoint</h2>
+    <ol>
+      <li>Publish this folder to an HTTPS host (for example GitHub Pages), then edit
+          <code>manifest.xml</code>: replace <code>ADDIN-ORIGIN</code> with the origin
+          and <code>ADDIN-BASE</code> with the folder the files are served from.</li>
+      <li>Open PowerPoint &rarr; <em>Insert</em> &rarr; <em>My Add-ins</em> &rarr;
+          <em>Upload My Add-in</em>, pick <code>manifest.xml</code>.</li>
+      <li>On a slide: <em>Insert</em> &rarr; <em>My Add-ins</em> &rarr; <em>GeoBoard</em>.
+          Resize the frame, press <strong>F5</strong> and drag a point.</li>
+      <li>Save the deck. The construction is stored in the presentation
+          (through <code>Office.context.document.settings</code>), so it comes back
+          when the file is opened again.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Check the page without PowerPoint</h2>
+    <p>Open <a href="demo.html">demo.html</a> in a browser. It behaves the same
+       (the construction is kept in <code>localStorage</code> instead of the
+       document). This is how the drawing and the drag logic were checked before
+       the manifest existed.</p>
+  </section>
+
+  <section>
+    <h2>What this demo does and does not do yet</h2>
+    <ol>
+      <li><strong>Does:</strong> the same construction as the ActiveX control
+          (points A&ndash;D, segment AB, line CD, circle at A through B, E/F),
+          drag, Tab/arrow nudging, Reset, Fit, and saving the construction in the
+          document.</li>
+      <li><strong>Does not:</strong> prove slide-show mouse input. Whether
+          PowerPoint forwards pointer events to a content add-in while the show is
+          running differs by platform and Office version &mdash; start the show and
+          drag; that is the one thing to test first (see docs/officejs-addin.md).</li>
+      <li><strong>Does not:</strong> load the CUI JSON yet. The drawing is
+          self-contained here; loading a CUI export is the next step once the
+          slide-show path is confirmed.</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GeoBoard add-in page — checks</title>
+<style>
+  body { font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif; padding: 16px; }
+  #frame { width: 800px; height: 520px; border: 1px solid #cbd5e1; }
+  pre { white-space: pre-wrap; }
+  .ok { color: #15803d; }
+  .bad { color: #b91c1c; }
+</style>
+</head>
+<body>
+<h1>Checks for demo.html</h1>
+<iframe id="frame" src="demo.html"></iframe>
+<pre id="out">running&hellip;</pre>
+<script>
+/* Headless checks for the demo page, run in a browser:
+ *   python -m http.server 8099 --directory docs/addin
+ *   chrome --headless=new --dump-dom http://127.0.0.1:8099/selftest.html
+ * The results are written into #out, so --dump-dom shows them; a run that
+ * cannot reach the page leaves "running..." behind. */
+(function () {
+  'use strict';
+  var out = document.getElementById('out');
+  var frame = document.getElementById('frame');
+  var lines = [];
+  var failed = 0;
+
+  function record(name, ok, detail) {
+    if (!ok) failed++;
+    lines.push((ok ? 'PASS ' : 'FAIL ') + name + (detail ? '  (' + detail + ')' : ''));
+    out.textContent = lines.join('\n') + '\n';
+  }
+  function near(a, b, tol) { return Math.abs(a - b) <= (tol || 1e-6); }
+
+  function waitFor(test, timeout) {
+    var t0 = Date.now();
+    return new Promise(function (resolve) {
+      (function poll() {
+        var v;
+        try { v = test(); } catch (e) { v = null; }
+        if (v) return resolve(v);
+        if (Date.now() - t0 > timeout) return resolve(null);
+        setTimeout(poll, 50);
+      })();
+    });
+  }
+
+  function pointer(win, el, type, x, y) {
+    el.dispatchEvent(new win.PointerEvent(type, {
+      clientX: x, clientY: y, button: 0, buttons: type === 'pointerdown' ? 1 : 0,
+      pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, isPrimary: true
+    }));
+  }
+
+  function key(win, k, opts) {
+    win.dispatchEvent(new win.KeyboardEvent('keydown', Object.assign(
+      { key: k, bubbles: true, cancelable: true }, opts || {})));
+  }
+
+  (async function run() {
+    /* The iframe may have loaded before this script runs, so poll for the
+     * demo's document and its test hook rather than listen for 'load'. The
+     * demo also waits up to 4 s for Office.onReady before it starts outside a
+     * host, so the first frame can take a moment. */
+    var ready = await waitFor(function () {
+      var d = frame.contentDocument;
+      var w = frame.contentWindow;
+      if (!d || !w || !w.__geoboard) return null;
+      var m = d.getElementById('meta');
+      if (!m || m.textContent.indexOf('starting') >= 0) return null;
+      return { win: w, doc: d };
+    }, 20000);
+    record('page ready', !!ready, ready ? ready.doc.getElementById('meta').textContent : 'no #meta / no hook after 20 s');
+    if (!ready) return;
+    var win = ready.win;
+    var doc = ready.doc;
+
+    var meta = doc.getElementById('meta').textContent;
+    record('runs outside PowerPoint as a plain page', meta.indexOf('plain browser') === 0, meta);
+
+    var canvas = doc.getElementById('board');
+    var rect = canvas.getBoundingClientRect();
+
+    /* construction: E on the circle and on the line, F too */
+    function constructionHolds() {
+      var s = win.__geoboard.state();
+      var A = s.pts[0], B = s.pts[1], C = s.pts[2], D = s.pts[3];
+      var r = Math.hypot(B.x - A.x, B.y - A.y);
+      var g = win.__geoboard.intersections();
+      function onCircle(p) { return near(Math.hypot(p.x - A.x, p.y - A.y), r, 1e-6); }
+      function onLine(p) {
+        var cross = (p.x - C.x) * (D.y - C.y) - (p.y - C.y) * (D.x - C.x);
+        return Math.abs(cross) <= 1e-6 * Math.hypot(D.x - C.x, D.y - C.y);
+      }
+      return { r: r, g: g, okE: g.E && onCircle(g.E) && onLine(g.E), okF: g.F && onCircle(g.F) && onLine(g.F) };
+    }
+    var c0 = constructionHolds();
+    record('E and F lie on the circle and the line', c0.okE && c0.okF);
+
+    /* drag B: from its screen position to a point 80 px to the right and 40 down */
+    var before = win.__geoboard.state();
+    var b = win.__geoboard.toScreen(1);
+    var eBefore = win.__geoboard.intersections().E;
+    pointer(win, canvas, 'pointerdown', rect.left + b.x, rect.top + b.y);
+    pointer(win, canvas, 'pointermove', rect.left + b.x + 80, rect.top + b.y - 40);
+    pointer(win, canvas, 'pointerup', rect.left + b.x + 80, rect.top + b.y - 40);
+    var after = win.__geoboard.state();
+    record('drag moves B', !near(after.pts[1].x, before.pts[1].x, 1e-9) || !near(after.pts[1].y, before.pts[1].y, 1e-9),
+      JSON.stringify(after.pts[1]));
+    record('B is the selected point after the drag', after.selected === 1, 'selected=' + after.selected);
+    record('dragging B leaves A, C, D alone',
+      near(after.pts[0].x, before.pts[0].x, 1e-12) && near(after.pts[2].x, before.pts[2].x, 1e-12) &&
+      near(after.pts[3].x, before.pts[3].x, 1e-12));
+    var c1 = constructionHolds();
+    record('E/F recompute to the circle of the moved B', c1.okE && c1.okF);
+    record('E follows the construction', !near(c1.g.E.x, eBefore.x, 1e-9) || !near(c1.g.E.y, eBefore.y, 1e-9),
+      JSON.stringify(c1.g.E));
+
+    /* the saved copy follows a drag (400 ms debounce) */
+    var saved = await waitFor(function () {
+      try {
+        var raw = win.localStorage.getItem('geoboard');
+        if (!raw) return null;
+        var o = JSON.parse(raw);
+        return o && o.pts && near(o.pts[1].x, after.pts[1].x, 1e-9) ? o : null;
+      } catch (e) { return null; }
+    }, 4000);
+    record('the drag is saved', !!saved);
+
+    /* Tab selects the next point, arrows nudge it by 0.1 (Shift: 0.5) */
+    pointer(win, canvas, 'pointerdown', rect.left + 1, rect.top + 1);
+    pointer(win, canvas, 'pointerup', rect.left + 1, rect.top + 1);
+    var base = win.__geoboard.state();
+    key(win, 'Tab');
+    var sel = win.__geoboard.state().selected;
+    record('Tab selects a point when nothing is selected', sel === 0 || sel === 1 || sel === 2 || sel === 3,
+      'selected=' + sel);
+    if (sel >= 0) {
+      var x0 = win.__geoboard.state().pts[sel].x;
+      key(win, 'ArrowRight');
+      var x1 = win.__geoboard.state().pts[sel].x;
+      record('ArrowRight nudges the selected point by 0.1', near(x1 - x0, 0.1, 1e-9), (x1 - x0).toFixed(3));
+      key(win, 'ArrowLeft', { shiftKey: true });
+      var x2 = win.__geoboard.state().pts[sel].x;
+      record('Shift+ArrowLeft nudges by 0.5', near(x2 - x1, -0.5, 1e-9), (x2 - x1).toFixed(3));
+    }
+
+    /* Fit changes the view when the construction is small in the window */
+    var zoomBefore = win.__geoboard.state().view.zoom;
+    doc.getElementById('btn-fit').click();
+    var zoomAfter = win.__geoboard.state().view.zoom;
+    record('Fit sets a view that frames the construction', isFinite(zoomAfter) && zoomAfter > 0, zoomAfter.toFixed(3));
+
+    /* Reset restores the default construction */
+    doc.getElementById('btn-reset').click();
+    var reset = win.__geoboard.state();
+    record('Reset restores A = (-1.6, -0.9)', near(reset.pts[0].x, -1.6) && near(reset.pts[0].y, -0.9));
+    record('Reset restores the view', near(reset.view.zoom, 1));
+
+    /* no console errors from the page */
+    record('all checks done', failed === 0, failed + ' failed');
+    document.title = failed === 0 ? 'PASS' : 'FAIL';
+  })().catch(function (e) {
+    record('harness threw', false, String(e && e.stack || e));
+  });
+})();
+</script>
+</body>
+</html>

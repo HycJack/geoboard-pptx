@@ -1,5 +1,23 @@
 # Changelog
 
+## Office.js content add-in demo — 2026-12-22
+
+- `docs/addin/` — the same construction as a live web page placed on a slide:
+  `demo.html` (canvas drawing, drag, Tab/arrows, Reset, Fit), `manifest.xml`
+  (a `ContentApp` add-in for PowerPoint), `selftest.html` (headless checks),
+  and `index.html` (setup). `Office.context.document.settings` keeps the
+  construction in the presentation; a plain browser falls back to
+  `localStorage`. Software, not the control: the DLL and its 353 checks are
+  unchanged.
+- `docs/addin/selftest.html` drives `demo.html` with real pointer and keyboard
+  events; 16 PASS, 0 failed, three runs in a row in Chrome 157 headless
+  (plain browser, `localStorage`). The manifest parses as XML; the official
+  validator was not run.
+- Not tested yet: mouse input during a slide show in PowerPoint, the
+  `settings` round-trip in a real deck, and loading a CUI export. See
+  `docs/officejs-addin.md`.
+- README: a section pointing at the add-in demo.
+
 ## 0.71.0 — 2026-12-22
 
 - `IViewObject::Draw` took its `lprcBounds` rectangle as device pixels, while
