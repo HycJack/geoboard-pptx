@@ -133,7 +133,9 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   control's values through `IGeoBoard` on `Activate`, marks itself dirty
   through the page site on an edit (`PROPPAGESTATUS_DIRTY`) and reports
   `PROPPAGESTATUS_CLEAN` after a successful `Apply` (finding 92) or a
-  `SetObjects` that reloads a page that was dirty (finding 93), validates
+  `SetObjects` that reloads a page that was dirty (finding 93), keeps an
+  unapplied edit across a `Deactivate`/`Activate` tab switch (finding 94),
+  validates
   every field before writing, and writes the changed ones one property put
   each on `Apply` (finding 65).
   `Apply` writes every object `SetObjects` was given, not only the first

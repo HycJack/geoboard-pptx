@@ -2878,7 +2878,7 @@ class GeoPropPage : public IPropertyPage {
   public:
     GeoPropPage() : m_ref(1), m_site(NULL), m_objects(NULL), m_nObjects(0), m_dlg(NULL),
                     m_dirty(false), m_loading(false) {
-        for (int i = 0; i < 12; i++) m_edited[i] = false;
+        for (int i = 0; i < 12; i++) { m_edited[i] = false; m_keepSet[i] = false; }
         InterlockedIncrement(&g_objects);
     }
     ~GeoPropPage() {
@@ -2913,13 +2913,51 @@ class GeoPropPage : public IPropertyPage {
             m_dlg = CreateDialogParamA(g_hinst, MAKEINTRESOURCEA(IDD_GEOPROP), parent, DlgProc,
                                        (LPARAM)this);
             if (!m_dlg) return E_FAIL;
+            // WM_INITDIALOG above has loaded every field from the objects.
+            // What the user had typed before the page was deactivated is the
+            // page's own state and is put back over that load (finding 94).
+            // The edit flags are set here, not left to EN_CHANGE, which the
+            // load's own text sets would otherwise turn into a dirty report
+            // the site already heard when the user typed.
+            const int *ids = field_ids();
+            bool kept = false;
+            for (int i = 0; i < 12; i++) if (m_keepSet[i]) kept = true;
+            if (kept) {
+                m_loading = true;
+                for (int i = 0; i < 12; i++) {
+                    if (!m_keepSet[i]) continue;
+                    SetDlgItemTextA(m_dlg, ids[i], m_keep[i]);
+                    m_edited[i] = true;
+                }
+                m_loading = false;
+            }
+            for (int i = 0; i < 12; i++) m_keepSet[i] = false;
         }
         SetWindowPos(m_dlg, NULL, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
         return S_OK;
     }
     STDMETHODIMP Deactivate() {
-        if (m_dlg) { HWND d = m_dlg; m_dlg = NULL; DestroyWindow(d); }
+        if (m_dlg) {
+            // The frame destroys the dialog when the user switches to another
+            // tab and calls Activate again on the way back. A value typed but
+            // not applied yet belongs to the page, not to the dialog: it used
+            // to go away with the window while the page went on reporting
+            // itself dirty and the site was never told, so an Apply after the
+            // switch wrote nothing (finding 94). The edited fields are
+            // remembered here and put back by Activate; the others are loaded
+            // from the objects again.
+            const int *ids = field_ids();
+            for (int i = 0; i < 12; i++) {
+                m_keepSet[i] = m_edited[i];
+                if (!m_keepSet[i]) continue;
+                m_keep[i][0] = 0;
+                GetDlgItemTextA(m_dlg, ids[i], m_keep[i], sizeof m_keep[i]);
+            }
+            HWND d = m_dlg;
+            m_dlg = NULL;
+            DestroyWindow(d);
+        }
         return S_OK;
     }
     STDMETHODIMP GetPageInfo(PROPPAGEINFO *info) {
@@ -2974,6 +3012,9 @@ class GeoPropPage : public IPropertyPage {
         // tells nothing.
         bool was_dirty = m_dirty;
         m_dirty = false;
+        // The reload replaces the edits, including any kept across a
+        // Deactivate: a later Activate has nothing to put back (finding 94).
+        for (int i = 0; i < 12; i++) m_keepSet[i] = false;
         load_fields();
         if (was_dirty && m_site) m_site->OnStatusChange(PROPPAGESTATUS_CLEAN);
         return S_OK;
@@ -3005,9 +3046,7 @@ class GeoPropPage : public IPropertyPage {
             }
         }
         if (usable == 0) return E_FAIL;
-        static const int ids[12] = { IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
-                                     IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
-                                     IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP };
+        const int *ids = field_ids();
         double v[12];
         bool ok = m_dlg != NULL;
         for (int i = 0; i < 12 && ok; i++) {
@@ -3094,6 +3133,14 @@ class GeoPropPage : public IPropertyPage {
         sprintf(buf, "%.6g", v);
         SetDlgItemTextA(m_dlg, id, buf);
     }
+    // The twelve editable fields, in the order m_edited and the parse in
+    // Apply use.
+    static const int *field_ids() {
+        static const int ids[12] = { IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
+                                     IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
+                                     IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP };
+        return ids;
+    }
     // Show the control's current values. The edits' EN_CHANGE messages must not
     // mark the page dirty: only what the user types does.
     void load_fields() {
@@ -3169,6 +3216,8 @@ class GeoPropPage : public IPropertyPage {
     bool m_dirty;
     bool m_loading;
     bool m_edited[12];   // the field was typed in since the dialog was loaded
+    char m_keep[12][40]; // the edited fields' text, kept across Deactivate (94)
+    bool m_keepSet[12];
 };
 
 INT_PTR CALLBACK GeoPropPage::DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {

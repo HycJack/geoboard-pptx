@@ -6,8 +6,35 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-93, newest first; feature rounds are titled `Added` and
+the file (findings 20-94, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (page tab switch round)
+
+### 94. Deactivate threw away an edit that had not been applied yet, and Activate reloaded the old value over it
+
+A property frame deactivates a page when the user switches to another tab and
+activates it again on the way back. `Deactivate` destroyed the dialog and
+`Activate` reloaded every field from the objects, so a value typed but not yet
+applied was gone. The page still called itself dirty (`IsPageDirty` answered
+`S_OK`) and the page site had heard `PROPPAGESTATUS_DIRTY` on the edit and
+nothing since, so an `Apply` after the switch re-read the reloaded fields and
+wrote nothing, while the frame believed there were changes pending.
+
+- Fix: `Deactivate` remembers the text of each field the user had edited
+  (`m_keep`/`m_keepSet`) before the dialog goes; `Activate` lets the dialog
+  load the objects' values as before and then puts the kept text back, with
+  the edited flags set again and no further `PROPPAGESTATUS_DIRTY` (the site
+  already heard it when the user typed). `SetObjects` clears the kept values:
+  a reload of different objects replaces the edits. `Apply` still parses the
+  dialog's text, so a kept value that is not a number is still refused there.
+- Checked: `tools\selftest.cpp` after the finding-83 block edits `A_X` to
+  `-0.25`, calls `Deactivate` and `Activate`: the field shows `-0.25`, the
+  page is still dirty and the fake page site got no new `OnStatusChange`
+  call; `Apply` then writes `-0.25` into the control and the site hears
+  `PROPPAGESTATUS_CLEAN`. With the keep disabled the build fails both checks
+  (`347 checks, 2 failed`); with the fix `347 checks, 0 failed` (was 345).
+  `scripts\smoke-test.ps1` re-run in PowerPoint: all twenty-one checks `True`.
 
 ## Fixed (page reload round)
 

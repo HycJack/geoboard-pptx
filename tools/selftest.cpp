@@ -1138,6 +1138,39 @@ int main(void) {
                     board2->Release();
                 }
             }
+            // Finding 94: a property frame deactivates the page when the user
+            // switches to another tab and activates it again on the way back.
+            // Deactivate destroyed the dialog and Activate reloaded the fields
+            // from the objects, so an edit that had not been applied yet was
+            // thrown away while the page went on calling itself dirty and the
+            // site was never told; an Apply after the switch wrote nothing.
+            {
+                FakePageSite *site2 = new FakePageSite();
+                page->SetPageSite(site2);
+                page->SetObjects(1, objs);
+                SetDlgItemTextA(dlg, IDC_PROP_AX, "-0.25");
+                int callsBefore = site2->statusCalls;
+                int dirtyBefore = (page->IsPageDirty() == S_OK);
+                page->Deactivate();
+                HWND dlg2 = NULL;
+                HRESULT h4 = page->Activate(parent, &rc, TRUE);
+                if (SUCCEEDED(h4)) dlg2 = FindWindowExA(parent, NULL, "#32770", NULL);
+                char keptText[64] = "";
+                if (dlg2) GetDlgItemTextA(dlg2, IDC_PROP_AX, keptText, sizeof keptText);
+                check(dlg2 != NULL && keptText[0] != 0 && approx(atof(keptText), -0.25) &&
+                      dirtyBefore && page->IsPageDirty() == S_OK &&
+                      site2->statusCalls == callsBefore,
+                      "Deactivate and Activate keep an unapplied edit and the page stays dirty (finding 94)");
+                HRESULT h5 = page->Apply();
+                double axKept4 = 0;
+                board->get_A_X(&axKept4);
+                check(SUCCEEDED(h5) && approx(axKept4, -0.25) &&
+                      site2->statusCalls == callsBefore + 1 &&
+                      site2->lastFlags == PROPPAGESTATUS_CLEAN && page->IsPageDirty() == S_FALSE,
+                      "Apply after the tab switch writes the kept edit and the site hears CLEAN (finding 94)");
+                page->SetPageSite(NULL);
+                site2->Release();
+            }
             page->Deactivate();
             if (parent) DestroyWindow(parent);
             page->SetObjects(0, NULL);

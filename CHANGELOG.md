@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.69.0 — 2026-12-22
+
+- `GeoPropPage::Deactivate` destroyed the dialog and `Activate` reloaded every
+  field from the objects, so an edit that had not been applied yet was lost
+  when the user switched to another property tab and back, while the page went
+  on reporting itself dirty and the page site was never told; an Apply after
+  the switch wrote nothing (finding 94). The edited fields are now kept on
+  `Deactivate` and put back over the load on `Activate` without a second
+  `DIRTY` report, and `SetObjects` (a reload of other objects) discards them.
+- `tools\selftest.cpp` 345 → 347 checks: edit `A_X`, `Deactivate`, `Activate`,
+  the field and the dirty flag and the site's call count are unchanged; `Apply`
+  then writes the kept edit and the site hears `PROPPAGESTATUS_CLEAN`. Without
+  the keep, both checks fail (`347 checks, 2 failed`).
+- 347 checks, 0 failed. Smoke all twenty-one checks `True`.
+
 ## 0.68.0 — 2026-12-22
 
 - `GeoPropPage::SetObjects` cleared the page's dirty flag and reloaded the
