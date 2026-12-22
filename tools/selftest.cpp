@@ -3010,6 +3010,16 @@ int main(void) {
             check(SUCCEEDED(sc) && rtype == SIMPLEREGION && rbox.left == 50 && rbox.top == 40 &&
                   rbox.right == 150 && rbox.bottom == 120,
                   "SetObjectRects clips the control window to the intersection with the clip rect");
+            // A clip rect that does not meet the position rect at all: nothing
+            // of the object is visible, so the window's region is empty
+            // (finding 91). Before, the empty intersection took the "no clip"
+            // branch and the whole window stayed on screen, drawn over the
+            // part of the host the container had clipped it to.
+            RECT offrc = { 400, 400, 500, 500 };
+            sc = ipo->SetObjectRects(&nr, &offrc);
+            rtype = (wnd && rgn) ? GetWindowRgn(wnd, rgn) : RGN_ERROR;
+            check(SUCCEEDED(sc) && rtype == NULLREGION,
+                  "SetObjectRects gives the window an empty region when the clip does not meet the position rect (finding 91)");
             sc = ipo->SetObjectRects(&nr, &nr);
             rtype = (wnd && rgn) ? GetWindowRgn(wnd, rgn) : RGN_ERROR;
             check(SUCCEEDED(sc) && rtype == ERROR,

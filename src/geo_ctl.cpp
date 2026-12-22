@@ -1772,6 +1772,16 @@ class GeoCtl : public IOleObject,
     STDMETHODIMP SetObjectRects(LPCRECT pos, LPCRECT clip) {
         note("SetObjectRects");
         if (!pos) return E_POINTER;
+        {
+            char buf[200];
+            if (clip)
+                sprintf(buf, "  pos=%ld,%ld,%ld,%ld clip=%ld,%ld,%ld,%ld", pos->left, pos->top,
+                        pos->right, pos->bottom, clip->left, clip->top, clip->right, clip->bottom);
+            else
+                sprintf(buf, "  pos=%ld,%ld,%ld,%ld clip=NULL", pos->left, pos->top, pos->right,
+                        pos->bottom);
+            note(buf);
+        }
         m_rect = *pos;
         if (m_hwnd) {
             SetWindowPos(m_hwnd, NULL, pos->left, pos->top, pos->right - pos->left,
@@ -1784,10 +1794,17 @@ class GeoCtl : public IOleObject,
             // drawn over the host (finding 71). A clip that covers the
             // position rect, or no clip at all, drops the region again.
             RECT inter = { 0, 0, 0, 0 };
-            bool clipped = clip && IntersectRect(&inter, pos, clip) &&
-                           !EqualRect(&inter, pos);
-            if (!clipped) {
+            bool meets = clip && IntersectRect(&inter, pos, clip);
+            if (!clip || (meets && EqualRect(&inter, pos))) {
                 SetWindowRgn(m_hwnd, NULL, TRUE);
+            } else if (!meets) {
+                // The clip rect does not meet the position rect at all: none
+                // of the object is visible. The empty intersection used to
+                // take the "no clip" branch above, so the whole window stayed
+                // visible and was drawn where the container had clipped it
+                // away (finding 91). An empty region hides all of it.
+                HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+                if (rgn && !SetWindowRgn(m_hwnd, rgn, TRUE)) DeleteObject(rgn);
             } else {
                 RECT rel = { inter.left - pos->left, inter.top - pos->top,
                              inter.right - pos->left, inter.bottom - pos->top };

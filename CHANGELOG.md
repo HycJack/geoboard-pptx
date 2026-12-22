@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.65.0 — 2026-12-22
+
+- `IOleInPlaceObject::SetObjectRects` showed the whole control window when the
+  clip rect did not meet the position rect at all (finding 91): the empty
+  intersection took the "no clip" branch, so the window's region was dropped
+  and the control was drawn where the container had clipped it away. It now
+  gets an empty region and stays hidden until a later rect gives it one back.
+- `SetObjectRects` logs the position and clip rectangles under
+  `GEOCTL_TRACE`.
+- `tools\selftest.cpp` 334 → 335 checks, 0 failed (the new check fails against
+  the 0.64.0.0 DLL). Smoke all twenty-one checks `True`.
+
 ## 0.64.0 — 2026-12-22
 
 - The second intersection F of line CD with the circle: a secant meets the

@@ -6,8 +6,34 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-90, newest first; feature rounds are titled `Added` and
+the file (findings 20-91, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (clip rect round)
+
+### 91. `SetObjectRects` showed the whole control when the clip rect missed it
+
+`IOleInPlaceObject::SetObjectRects` must clip the in-place window to the
+intersection of the position rectangle and the clip rectangle. Finding 71 gave
+the window a region for a partial clip, but the test for "the clip changes
+anything" was `IntersectRect(...) && !EqualRect(...)`: when the clip rectangle
+did not meet the position rectangle at all, the empty intersection was read as
+"no clip", the region was dropped (`SetWindowRgn(m_hwnd, NULL, TRUE)`) and the
+whole window stayed on screen — drawn over the part of the host the container
+had clipped it to.
+
+- Fix: the three cases are told apart in `SetObjectRects` now. No clip, or a
+  clip that covers the position rect, drops the region; a clip that meets the
+  position rect sets the intersection's region (as before); a clip that does
+  not meet it sets an empty region (`CreateRectRgn(0, 0, 0, 0)`), which hides
+  the window until a later call gives it one back.
+- Checked: `tools\selftest.cpp` (334 → 335 checks): position (10,20)-(310,220)
+  with the clip rect (400,400)-(500,500) — `GetWindowRgn` answers `NULLREGION`
+  instead of `ERROR`. The check **fails without the fix** (`335 checks, 1
+  failed` against the 0.64.0.0 DLL); with it `335 checks, 0 failed`.
+  `scripts\smoke-test.ps1` re-run: twenty-one checks `True`.
+- Also this round: `SetObjectRects` writes the two rectangles it was given to
+  the `GEOCTL_TRACE` log, the switch that is how this was looked at.
 
 ## Added (second intersection round)
 

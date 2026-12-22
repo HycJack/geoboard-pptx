@@ -84,7 +84,8 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   back with `OnInPlaceDeactivate` when the window cannot be created),
   `SetObjectRects` keeps the position rectangle on the window and sets its
   region to the intersection with the clip rectangle (a clip that covers it
-  drops the region again, finding 71),
+  drops the region again, finding 71; a clip that misses it altogether gives
+  an empty region and hides the window, finding 91),
   `OnUIActivate` before `IOleInPlaceFrame::SetActiveObject`, and
   `UIDeactivate` reports `OnUIDeactivate` after dropping the frame's active
   object. If a container answers `OnUIDeactivate` by deactivating the object
