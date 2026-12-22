@@ -6,8 +6,36 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-87, newest first; feature rounds are titled `Added` and
+the file (findings 20-88, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (named arguments round)
+
+### 88. IDispatch::Invoke ignored named arguments
+
+Every member of `IGeoBoard` is positional, and the one named argument the
+IDispatch contract defines is the `DISPID_PROPERTYPUT` entry every property put
+carries. The control never looked at `DISPPARAMS::cNamedArgs` or
+`rgdispidNamedArgs`, so a call that carried a named argument was treated as a
+positional one: `Invoke(B_X, PROPERTYGET)` with a named argument answered
+`S_OK` and the value (the name was silently dropped), `Invoke(Reset, METHOD)`
+with a named argument ran `Reset` and moved the construction, and a put whose
+named argument was not `DISPID_PROPERTYPUT` wrote the value anyway. The
+contract's answer for an implementation without named arguments is
+`DISP_E_NONAMEDARGS`.
+
+- Fix: `Invoke` refuses a call whose `cNamedArgs` is not the property-put form
+  (`cNamedArgs == 1` with `rgdispidNamedArgs[0] == DISPID_PROPERTYPUT` on a
+  `DISPATCH_PROPERTYPUT`) with `DISP_E_NONAMEDARGS`, before any work is done.
+  A bare put with `cNamedArgs == 0` is still accepted, because a minimal host
+  may not fill the put entry in.
+- Checked: `tools\selftest.cpp` (315 → 319 checks) puts a property, reads a
+  property and calls `Reset` with named arguments. Against the 0.60.0.0 DLL
+  three of the four fail (`319 checks, 3 failed`: the misnamed put was written,
+  the named read answered `S_OK` with a value, the named `Reset` ran); the
+  fourth — the canonical `DISPID_PROPERTYPUT` put — passes before and after and
+  guards the lenient form. With the fix `319 checks, 0 failed`. Smoke re-run:
+  twenty-one checks `True`.
 
 ## Fixed (version resource round)
 

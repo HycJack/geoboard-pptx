@@ -1225,6 +1225,67 @@ int main(void) {
         while (board->Undo() == S_OK) {}
         board->Reset();
         while (board->Undo() == S_OK) {}
+        // Finding 88: the members are positional and the only named argument
+        // this IDispatch knows is the DISPID_PROPERTYPUT entry a property put
+        // carries. Any other named argument used to be ignored: a property
+        // read with a named argument answered the value, and a method called
+        // with one ran. The contract's answer for an implementation without
+        // named arguments is DISP_E_NONAMEDARGS.
+        {
+            VARIANT varg;
+            VariantInit(&varg);
+            varg.vt = VT_R8;
+            varg.dblVal = 2.5;
+            DISPID putId = DISPID_PROPERTYPUT;
+            DISPPARAMS putParams = { &varg, &putId, 1, 1 };
+            HRESULT hstd = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT,
+                                        &putParams, NULL, NULL, NULL);
+            double keptPut = 0;
+            board->get_B_X(&keptPut);
+            check(SUCCEEDED(hstd) && approx(keptPut, 2.5),
+                  "a property put carrying DISPID_PROPERTYPUT is still accepted (finding 88)");
+        }
+        {
+            VARIANT varg;
+            VariantInit(&varg);
+            varg.vt = VT_R8;
+            varg.dblVal = 6.5;
+            DISPID wrongId = 1;   // A_X, not the property-put id
+            DISPPARAMS putParams = { &varg, &wrongId, 1, 1 };
+            HRESULT hbad = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYPUT,
+                                        &putParams, NULL, NULL, NULL);
+            double keptNamed = 0;
+            board->get_B_X(&keptNamed);
+            check(hbad == DISP_E_NONAMEDARGS && approx(keptNamed, 2.5),
+                  "a property put whose named argument is not DISPID_PROPERTYPUT is refused with DISP_E_NONAMEDARGS (finding 88)");
+        }
+        {
+            DISPID namedId = 1;   // A_X
+            DISPPARAMS namedEmpty = { NULL, &namedId, 0, 1 };
+            VARIANT res3;
+            VariantInit(&res3);
+            HRESULT hget = disp->Invoke(3, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET,
+                                        &namedEmpty, &res3, NULL, NULL);
+            check(hget == DISP_E_NONAMEDARGS && res3.vt == VT_EMPTY,
+                  "a property read with a named argument is refused with DISP_E_NONAMEDARGS and answers nothing (finding 88)");
+            VariantClear(&res3);
+        }
+        {
+            DISPID namedId = 1;   // A_X
+            DISPPARAMS namedEmpty = { NULL, &namedId, 0, 1 };
+            HRESULT hreset = disp->Invoke(100, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD,
+                                          &namedEmpty, NULL, NULL, NULL);
+            double keptAfterNamed = 0;
+            board->get_B_X(&keptAfterNamed);
+            check(hreset == DISP_E_NONAMEDARGS && approx(keptAfterNamed, 2.5),
+                  "a method called with a named argument is refused with DISP_E_NONAMEDARGS and runs nothing (finding 88)");
+        }
+        // Back to the default construction with an empty history for the checks
+        // that follow — a build that ran the refused calls must not carry them
+        // into the rest of the test.
+        board->Reset();
+        while (board->Undo() == S_OK) {}
+
         {
             LPOLESTR spname = (LPOLESTR)L"SetPoint";
             DISPID spid = 0;

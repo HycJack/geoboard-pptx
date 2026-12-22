@@ -1348,6 +1348,19 @@ class GeoCtl : public IOleObject,
                        DISPATCH_PROPERTYPUTREF)))
             return E_INVALIDARG;
         if (flags & DISPATCH_PROPERTYPUTREF) return DISP_E_MEMBERNOTFOUND;
+        // Named arguments (finding 88): every member is positional and the one
+        // named argument this IDispatch knows is the DISPID_PROPERTYPUT entry a
+        // property put carries. Any other named argument was ignored: a read
+        // carrying a name answered the value and a method carrying one ran.
+        // The contract's answer for an implementation without named arguments
+        // is DISP_E_NONAMEDARGS; a bare put (no named argument at all) is still
+        // taken, since a minimal host may not fill the put entry in.
+        if (dp && dp->cNamedArgs > 0) {
+            bool putForm = (flags & DISPATCH_PROPERTYPUT) && dp->cNamedArgs == 1 &&
+                           dp->rgdispidNamedArgs &&
+                           dp->rgdispidNamedArgs[0] == DISPID_PROPERTYPUT;
+            if (!putForm) return DISP_E_NONAMEDARGS;
+        }
         if (flags & DISPATCH_METHOD) {
             // A method called with arguments it does not take is a wrong call
             // and is refused (finding 74): answering S_OK after doing the work

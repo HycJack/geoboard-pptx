@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.61.0 — 2026-12-22
+
+- `IDispatch::Invoke` ignored named arguments (finding 88): a property read
+  with a named argument answered the value and a method called with one ran,
+  though the interface has no named parameters. A call whose `cNamedArgs` is
+  not the property-put form (`cNamedArgs == 1`, `DISPID_PROPERTYPUT`) is now
+  refused with `DISP_E_NONAMEDARGS` before it does anything; a bare put is
+  still accepted.
+- `tools\selftest.cpp` 315 → 319 checks, 0 failed (three fail against the
+  0.60.0.0 DLL). Smoke all twenty-one checks `True`.
+
 ## 0.60.0 — 2026-12-22
 
 - The version resource's fixed `PRODUCTVERSION` field was left at 0.25.0.0
