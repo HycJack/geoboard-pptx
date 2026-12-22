@@ -45,7 +45,9 @@ The same page runs in a normal browser, where the construction is kept in
    (`https://<user>.github.io`) and `ADDIN-BASE` with the folder the files are
    served from (`https://<user>.github.io/geoboard-pptx/addin`).
 3. PowerPoint -> **Insert** -> **My Add-ins** -> **Upload My Add-in**, pick
-   `manifest.xml`.
+   `manifest.xml`. (On the 2016 build tested here there is no Upload button;
+   the developer sideload path is the `WEF\Developer` registry key described
+   below.)
 4. On a slide: **Insert** -> **My Add-ins** -> **GeoBoard**. Resize the frame,
    press **F5** to start the slide show, and drag A, B, C or D.
 5. Save the deck. Reopen it: the construction is restored from the document
@@ -117,10 +119,33 @@ blocking the first paint). The page has since been rewritten to ES5 with plain
 block layout, mouse events and the deferred `office.js` load described above.
 A browser run after the rewrite: 16 PASS, 0 failed, three times in a row.
 
-**Not confirmed yet**: the blank panel is fixed in PowerPoint. Insert the
-add-in again (or reselect GeoBoard after refreshing the manifest) and check
-that the board draws. If it is still blank, the status line (`#meta`) now
-prints the JavaScript error instead of staying empty; send that line.
+The rewritten page was then opened in the real **Internet Explorer 11**
+(`iexplore.exe`, the same engine PowerPoint 2016 embeds) at
+`https://hycjack.github.io/geoboard-pptx/addin/demo.html`: the board draws
+(circle at A through B, segment AB, line CD, E and F), the status line reads
+`plain browser - localStorage - no selection`, and the layout is intact.
+
+**Still open in PowerPoint itself**: on this build's **Insert -> My Add-ins**
+dialog only `GeoGebra for PowerPoint` is listed; the sideloaded manifest
+(registered under `HKCU\Software\Microsoft\Office\16.0\WEF\Developer`) does
+not appear there, and in this build **My Add-ins** opens straight into the
+list - there is no "Upload My Add-in" button and no developer tab entry. So it
+is not confirmed that a previous insert picked our manifest at all; if the
+blank panel was `GeoGebra for PowerPoint` (it also shows an empty area), the
+IE rewrite is unrelated to it. The next attempt should be: insert GeoBoard
+again, and if it is still blank, note which add-in was inserted and what the
+status line (`#meta`) says - it now prints the JavaScript error instead of
+staying empty.
+
+The developer sideload key used for the attempt (value name = the manifest's
+`Id`, value data = full path of `manifest.xml`; restart PowerPoint after
+changing it):
+
+```powershell
+$k = 'HKCU:\Software\Microsoft\Office\16.0\WEF\Developer'
+New-ItemProperty -Path $k -Name 'C9BEAC17-C511-4535-80CA-E0849F4CCDA0' `
+  -Value 'C:\Users\huangyicao\OfficeAddinApps\GeoBoard\manifest.xml' -PropertyType String -Force
+```
 
 ### Still to test in PowerPoint
 

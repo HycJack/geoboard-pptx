@@ -12,7 +12,9 @@
   0 failed, three runs in a row after the rewrite.
 - `docs/officejs-addin.md`: the IE-engine finding, the manifest validator
   result (`office-addin-manifest` 3.0.1: valid on the filled-in copy), and the
-  blank-panel paragraph.
+  blank-panel paragraph, the page verified in the real IE 11, and the
+  sideload/`My Add-ins` note (this 2016 build lists only `GeoGebra for
+  PowerPoint` and has no Upload button).
 - `docs/index.html`: a small Pages landing page (the `/` root was a 404 because
   the folder had no index).
 
