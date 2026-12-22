@@ -381,6 +381,9 @@ when the ring is empty, the same rule `Ctrl+Z` follows.
 - `src/geo_ctl.def` — exports `DllGetClassObject`, `DllCanUnloadNow`,
   `DllRegisterServer`, `DllUnregisterServer` as `PRIVATE`.
 - `src/geo_ctl.rc` — resource id 1 is the type library, plus version info and
-  the property page dialog `IDD_GEOPROP`.
+  the property page dialog `IDD_GEOPROP`. The version info's fixed
+  `FILEVERSION` and `PRODUCTVERSION` fields are bumped together with the two
+  strings (finding 87: `PRODUCTVERSION` was left at 0.25.0.0 while everything
+  else moved on).
 - `src/geo_prop.h` — the page dialog's `IDD_GEOPROP` and field IDs, included
   by both the resource script and the code so they cannot drift apart.

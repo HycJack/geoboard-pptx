@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.60.0 — 2026-12-22
+
+- The version resource's fixed `PRODUCTVERSION` field was left at 0.25.0.0
+  while `FILEVERSION` and both strings moved on (finding 87): a tool reading
+  the binary field saw a version forty releases old. All four now say
+  0.60.0.0, and `tools\selftest.cpp` checks that the fixed fields and the
+  strings agree.
+- `tools\selftest.cpp` 313 → 315 checks, 0 failed (both fail against the
+  0.59.0.0 DLL). The selftest now links `version.lib`. Smoke all twenty-one
+  checks `True`.
+
 ## 0.59.0 — 2026-12-22
 
 - `SetView(cx, cy, zoom)` (DISPID 106) sets the whole view in one call: one

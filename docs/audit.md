@@ -6,8 +6,31 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-86, newest first; feature rounds are titled `Added` and
+the file (findings 20-87, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (version resource round)
+
+### 87. The fixed ProductVersion field of the DLL said 0.25.0.0
+
+The version resource's two strings (`FileVersion`, `ProductVersion`) were
+bumped with every release, and so was the fixed `FILEVERSION` field, but the
+fixed `PRODUCTVERSION` line of `geo_ctl.rc` was never touched after 0.25.0.0.
+`GetFileVersionInfo` + `VerQueryValue("\\")` on a 0.59.0.0 DLL returned
+`dwProductVersion` = 0.25.0.0 while `dwFileVersion` and both strings said
+0.59.0.0 — a tool comparing the two, or reading only the binary field (the
+Windows Details tab and installers do read both), saw a version from forty
+releases earlier.
+
+- Fix: `PRODUCTVERSION` is bumped with `FILEVERSION` and the strings. This
+  release is 0.60.0.0 in all four places.
+- Checked: `tools\selftest.cpp` (313 → 315 checks) reads the loaded DLL's own
+  version resource and checks that the fixed `FileVersion` and `ProductVersion`
+  fields name the same release, and that the two strings match the fixed
+  fields. Against the 0.59.0.0 DLL both checks fail (`315 checks, 2 failed`:
+  fixed FileVersion 0.59.0.0 vs ProductVersion 0.25.0.0, and the ProductVersion
+  string 0.59.0.0 vs its field); with the bump `315 checks, 0 failed`. The
+  selftest now links `version.lib`. Smoke re-run: twenty-one checks `True`.
 
 ## Added (view batch round)
 

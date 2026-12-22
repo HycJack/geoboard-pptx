@@ -46,6 +46,7 @@
 #include <ole2.h>
 #include <ocidl.h>
 #include <olectl.h>
+#include <winver.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +129,67 @@ static void check(bool ok, const char *what) {
     if (!ok) ++g_failed;
     printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
     fflush(stdout);   // so a check that hangs shows where it stopped
+}
+
+// The version resource of the GeoBoard DLL that is loaded in this process
+// (finding 87: PRODUCTVERSION was never bumped, so the fixed ProductVersion
+// field said 0.25.0.0 while FileVersion and both strings said the current
+// release). Returns the four fixed numbers in `file` and `product`; false when
+// the resource cannot be read. The DLL path comes from the loaded module,
+// which is the one the CLSID just created the control from.
+static bool dll_version_resource(DWORD *fileMS, DWORD *fileLS,
+                                 DWORD *prodMS, DWORD *prodLS) {
+    HMODULE mod = GetModuleHandleA("GeoBoard.dll");
+    char path[MAX_PATH];
+    if (!mod || !GetModuleFileNameA(mod, path, MAX_PATH)) return false;
+    DWORD dummy = 0;
+    DWORD size = GetFileVersionInfoSizeA(path, &dummy);
+    if (!size) return false;
+    BYTE *data = (BYTE *)malloc(size);
+    if (!data) return false;
+    bool ok = false;
+    if (GetFileVersionInfoA(path, 0, size, data)) {
+        VS_FIXEDFILEINFO *fi = NULL;
+        UINT n = 0;
+        if (VerQueryValueA(data, "\\", (void **)&fi, &n) && fi && n >= sizeof *fi &&
+            fi->dwSignature == 0xFEEF04BD) {
+            *fileMS = fi->dwFileVersionMS; *fileLS = fi->dwFileVersionLS;
+            *prodMS = fi->dwProductVersionMS; *prodLS = fi->dwProductVersionLS;
+            ok = true;
+        }
+    }
+    free(data);
+    return ok;
+}
+
+// The version string the resource holds for one key ("FileVersion" /
+// "ProductVersion"), as "a.b.c.d"; empty when it is not there.
+static void dll_version_string(const char *key, char *out, size_t n) {
+    out[0] = 0;
+    HMODULE mod = GetModuleHandleA("GeoBoard.dll");
+    char path[MAX_PATH];
+    if (!mod || !GetModuleFileNameA(mod, path, MAX_PATH)) return;
+    DWORD dummy = 0;
+    DWORD size = GetFileVersionInfoSizeA(path, &dummy);
+    if (!size) return;
+    BYTE *data = (BYTE *)malloc(size);
+    if (!data) return;
+    if (GetFileVersionInfoA(path, 0, size, data)) {
+        char q[128];
+        sprintf(q, "\\StringFileInfo\\040904b0\\%s", key);
+        char *s = NULL;
+        UINT len = 0;
+        if (VerQueryValueA(data, q, (void **)&s, &len) && s) {
+            strncpy(out, s, n - 1);
+            out[n - 1] = 0;
+        }
+    }
+    free(data);
+}
+
+static void format_version(DWORD ms, DWORD ls, char *out, size_t n) {
+    (void)n;
+    sprintf(out, "%u.%u.%u.%u", HIWORD(ms), LOWORD(ms), HIWORD(ls), LOWORD(ls));
 }
 
 static bool approx(double a, double b) {
@@ -452,6 +514,24 @@ int main(void) {
     hr = CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER, IID_IGeoBoard, (void **)&board);
     check(SUCCEEDED(hr) && board != NULL, "control created from its CLSID");
     if (!board) { CoUninitialize(); return 1; }
+
+    // The DLL's version resource: the fixed FileVersion and ProductVersion
+    // fields and the two strings name the same release (finding 87). The
+    // PRODUCTVERSION line of the .rc was never bumped, so the fixed
+    // ProductVersion stayed 0.25.0.0 while everything else moved on.
+    {
+        DWORD fms = 0, fls = 0, pms = 0, pls = 0;
+        char fnum[32], pnum[32], fstr[64], pstr[64];
+        bool got = dll_version_resource(&fms, &fls, &pms, &pls);
+        format_version(fms, fls, fnum, sizeof fnum);
+        format_version(pms, pls, pnum, sizeof pnum);
+        dll_version_string("FileVersion", fstr, sizeof fstr);
+        dll_version_string("ProductVersion", pstr, sizeof pstr);
+        check(got && fms != 0 && strcmp(fnum, pnum) == 0,
+              "the DLL's fixed FileVersion and ProductVersion name the same release");
+        check(got && strcmp(fnum, fstr) == 0 && strcmp(pnum, pstr) == 0,
+              "the FileVersion and ProductVersion strings match the fixed fields");
+    }
 
     double a_x = 0, b_x = 0, b_x_after = 0, e_x = 0, e_y = 0, radius = 0;
     check(SUCCEEDED(board->get_A_X(&a_x)) && approx(a_x, -1.6), "A_X reads -1.6");
