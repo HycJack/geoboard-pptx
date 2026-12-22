@@ -1,5 +1,21 @@
 # Changelog
 
+## Office.js add-in: panel blank in the IE engine
+
+- `docs/addin/demo.html` rewritten for the engine PowerPoint 2016 actually
+  uses (MSHTML, no WebView2 on this machine): ES5 only, no `Math.hypot`, plain
+  mouse/touch events instead of `PointerEvent`, no flexbox, no CSS custom
+  properties for layout, and `office.js` appended after the board draws so a
+  blocked CDN cannot keep the panel blank. Uncaught errors print into the
+  status line. `Math.hypot` -> local `hypot()`; screenshot refreshed.
+- `docs/addin/selftest.html` drives the page with plain mouse events; 16 PASS,
+  0 failed, three runs in a row after the rewrite.
+- `docs/officejs-addin.md`: the IE-engine finding, the manifest validator
+  result (`office-addin-manifest` 3.0.1: valid on the filled-in copy), and the
+  blank-panel paragraph.
+- `docs/index.html`: a small Pages landing page (the `/` root was a 404 because
+  the folder had no index).
+
 ## Office.js content add-in demo — 2026-12-22
 
 - `docs/addin/` — the same construction as a live web page placed on a slide:

@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GeoBoard — Office.js content add-in demo</title>
-<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<title>GeoBoard - Office.js content add-in demo</title>
 <style>
   :root {
     --bg: #f8fafc;
@@ -22,57 +21,78 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    display: flex;
-    flex-direction: column;
+    /* plain values first: the IE engine that hosts add-ins in PowerPoint 2016
+     * has no CSS custom properties */
+    background: #f8fafc;
+    color: #1e293b;
+    font: 13px/1.4 "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
     background: var(--bg);
     color: var(--ink);
-    font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     overflow: hidden;
   }
+  /* No flexbox: PowerPoint 2016 hosts add-ins in the IE engine, where the
+   * flex layout is unreliable. Plain blocks; the canvas is sized from the
+   * window in resize(). */
   header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
+    position: relative;
+    height: 34px;
+    line-height: 34px;
+    padding: 0 10px;
+    border-bottom: 1px solid #e2e8f0;
+    background: #ffffff;
     border-bottom: 1px solid var(--edge);
     background: var(--face);
-    flex: none;
+    white-space: nowrap;
+    overflow: hidden;
   }
   header h1 {
+    display: inline-block;
+    vertical-align: middle;
     font-size: 13px;
     font-weight: 600;
     margin: 0 8px 0 0;
-    white-space: nowrap;
   }
   button {
+    display: inline-block;
+    vertical-align: middle;
     font: inherit;
+    color: #1e293b;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 3px 10px;
+    cursor: pointer;
     color: var(--ink);
     background: var(--face);
-    border: 1px solid var(--edge);
-    border-radius: 6px;
-    padding: 4px 10px;
-    cursor: pointer;
+    border-color: var(--edge);
   }
   button:hover { background: #f1f5f9; }
   button:active { background: #e2e8f0; }
   #meta {
-    margin-left: auto;
+    position: absolute;
+    right: 10px;
+    top: 0;
+    line-height: 34px;
+    color: #64748b;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 55%;
   }
   #board {
-    flex: 1;
-    width: 100%;
     display: block;
     touch-action: none;
     cursor: default;
   }
   footer {
-    flex: none;
-    padding: 4px 10px;
-    border-top: 1px solid var(--edge);
+    height: 22px;
+    line-height: 22px;
+    padding: 0 10px;
+    border-top: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #64748b;
+    border-top-color: var(--edge);
     background: var(--face);
     color: var(--muted);
     font-size: 12px;
@@ -90,7 +110,7 @@
   <span id="meta">starting&hellip;</span>
 </header>
 <canvas id="board"></canvas>
-<footer id="hint">Drag A–D to move them; the circle, the line and E/F follow. Tab selects a point, arrows nudge it, R resets, F frames.</footer>
+<footer id="hint">Drag A&ndash;D to move them; the circle, the line and E/F follow. Tab selects a point, arrows nudge it, R resets, F frames.</footer>
 
 <script>
 /* A self-contained geometry board, the demo payload of the Office.js content
@@ -109,6 +129,14 @@
  * localStorage, so the file can be checked without PowerPoint. */
 (function () {
   'use strict';
+
+  /* A blank panel is the hardest thing to diagnose inside a slide: any
+   * uncaught error is printed into the status line instead. */
+  window.onerror = function (msg, src, line) {
+    var m = document.getElementById('meta');
+    if (m) m.textContent = 'error: ' + msg + ' (line ' + line + ')';
+    return false;
+  };
 
   var DEFAULT_PTS = [
     { x: -1.6, y: -0.9 },
@@ -139,6 +167,10 @@
   function clone(pts) {
     return pts.map(function (p) { return { x: p.x, y: p.y }; });
   }
+
+  /* Math.hypot is missing in the IE engine that hosts add-ins in PowerPoint
+   * 2016. */
+  function hypot(a, b) { return Math.sqrt(a * a + b * b); }
 
   /* ---------- view / coordinate mapping -------------------------------- */
 
@@ -177,7 +209,7 @@
   /* Circle of radius r centred at A, intersected with the infinite line CD. */
   function intersections(pts) {
     var A = pts[0], B = pts[1], C = pts[2], D = pts[3];
-    var r = Math.hypot(B.x - A.x, B.y - A.y);
+    var r = hypot(B.x - A.x, B.y - A.y);
     var vx = D.x - C.x, vy = D.y - C.y;
     var fx = C.x - A.x, fy = C.y - A.y;
     var a = vx * vx + vy * vy;
@@ -197,7 +229,7 @@
     return { r: r, E: E, F: F };
   }
 
-  /* Liang–Barsky: clip the line through p0 and p1 to the world rectangle. */
+  /* Liang-Barsky: clip the line through p0 and p1 to the world rectangle. */
   function clipLine(p0, p1, b) {
     var dx = p1.x - p0.x, dy = p1.y - p0.y;
     var p = [-dx, dx, -dy, dy];
@@ -341,7 +373,7 @@
 
   function label(p, text, w, h, below) {
     var s = toScreen(p, w, h);
-    ctx.font = '600 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.font = '600 13px "Segoe UI", sans-serif';
     ctx.fillStyle = '#1e293b';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -422,7 +454,7 @@
   function fitView() {
     if (!cssW || !cssH) return;
     var A = state.pts[0], B = state.pts[1];
-    var r = Math.hypot(B.x - A.x, B.y - A.y);
+    var r = hypot(B.x - A.x, B.y - A.y);
     var minx = A.x - r, maxx = A.x + r;
     var miny = A.y - r, maxy = A.y + r;
     for (var i = 0; i < 4; i++) {
@@ -457,70 +489,102 @@
     var best = -1, bestD = 18;
     for (var i = 0; i < 4; i++) {
       var p = toScreen(state.pts[i], w, h);
-      var d = Math.hypot(p.x - wx, p.y - wy);
+      var d = hypot(p.x - wx, p.y - wy);
       if (d < bestD) { bestD = d; best = i; }
     }
     return best;
   }
 
-  canvas.addEventListener('pointerdown', function (e) {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+  /* Mouse, touch and pen. The IE engine that hosts add-ins in PowerPoint 2016
+   * has no PointerEvent, and PowerPoint's WKWebView has no pen specifics we
+   * need, so the page listens to the plain events every engine has. */
+  function down(e) {
     var p = pointerPos(e);
     var hit = nearest(p.x, p.y, cssW, cssH);
     state.selected = hit;
-    if (hit >= 0) {
-      state.drag = hit;
-      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-    }
+    if (hit >= 0) state.drag = hit;
     draw();
     setMeta();
-  });
+  }
 
-  canvas.addEventListener('pointermove', function (e) {
+  function move(e) {
     if (state.drag < 0) return;
     var p = pointerPos(e);
     state.pts[state.drag] = toWorld(p.x, p.y, cssW, cssH);
     draw();
-  });
+  }
 
   function endDrag() {
     if (state.drag >= 0) { state.drag = -1; scheduleSave(); }
   }
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
+
+  canvas.addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return;
+    down(e);
+    document.addEventListener('mousemove', move);
+    var up = function () {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      endDrag();
+    };
+    document.addEventListener('mouseup', up);
+  });
+
+  /* Touch: one finger drags; no fling, no zoom. */
+  canvas.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) return;
+    down(e.touches[0]);
+    e.preventDefault();
+  });
+  canvas.addEventListener('touchmove', function (e) {
+    if (e.touches.length !== 1) return;
+    move(e.touches[0]);
+    e.preventDefault();
+  });
+  canvas.addEventListener('touchend', endDrag);
+  canvas.addEventListener('touchcancel', endDrag);
 
   window.addEventListener('keydown', function (e) {
     var step = e.shiftKey ? 0.5 : 0.1;
     var moved = false;
-    if (e.key === 'Tab') {
+    /* e.key is missing in IE; keyCode covers it. */
+    var k = e.key;
+    if (!k) {
+      k = ({ 9: 'Tab', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight',
+             40: 'ArrowDown', 27: 'Escape', 82: 'r', 70: 'f' })[e.keyCode] || '';
+    }
+    if (k === 'Tab') {
       state.selected = (state.selected + 1) % 4;
       e.preventDefault();
-    } else if (e.key === 'ArrowLeft' && state.selected >= 0) {
+    } else if (k === 'ArrowLeft' && state.selected >= 0) {
       state.pts[state.selected].x -= step; moved = true; e.preventDefault();
-    } else if (e.key === 'ArrowRight' && state.selected >= 0) {
+    } else if (k === 'ArrowRight' && state.selected >= 0) {
       state.pts[state.selected].x += step; moved = true; e.preventDefault();
-    } else if (e.key === 'ArrowUp' && state.selected >= 0) {
+    } else if (k === 'ArrowUp' && state.selected >= 0) {
       state.pts[state.selected].y += step; moved = true; e.preventDefault();
-    } else if (e.key === 'ArrowDown' && state.selected >= 0) {
+    } else if (k === 'ArrowDown' && state.selected >= 0) {
       state.pts[state.selected].y -= step; moved = true; e.preventDefault();
-    } else if (e.key === 'r' || e.key === 'R') {
+    } else if (k === 'r' || k === 'R') {
       resetBoard(); setMeta(); return;
-    } else if (e.key === 'f' || e.key === 'F') {
+    } else if (k === 'f' || k === 'F') {
       fitView(); return;
-    } else if (e.key === 'Escape') {
+    } else if (k === 'Escape') {
       state.selected = -1;
     }
     if (moved) { draw(); scheduleSave(); }
-    if (e.key === 'Tab' || e.key === 'Escape' || moved) setMeta();
+    if (k === 'Tab' || k === 'Escape' || moved) setMeta();
   });
 
   /* ---------- sizing ------------------------------------------------------ */
 
   function resize() {
-    var rect = canvas.getBoundingClientRect();
-    cssW = Math.max(1, Math.round(rect.width));
-    cssH = Math.max(1, Math.round(rect.height));
+    var head = document.querySelector('header').getBoundingClientRect();
+    var foot = document.getElementById('hint').getBoundingClientRect();
+    cssW = Math.max(1, Math.round(window.innerWidth));
+    cssH = Math.max(1, Math.round(window.innerHeight - head.height - foot.height));
     dpr = window.devicePixelRatio || 1;
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
     draw();
@@ -529,9 +593,9 @@
 
   if (window.ResizeObserver) {
     new ResizeObserver(resize).observe(canvas);
-  } else {
-    window.addEventListener('resize', resize);
   }
+  window.addEventListener('resize', resize);
+  window.addEventListener('load', resize);
 
   /* ---------- host detection and start-up -------------------------------- */
 
@@ -550,34 +614,52 @@
     intersections: function () { var g = intersections(state.pts); return { r: g.r, E: g.E, F: g.F }; }
   };
 
+  var started = false;
   function start() {
+    if (started) return;
+    started = true;
     resize();
     loadState();
     draw();
     setMeta();
   }
 
-  if (typeof Office !== 'undefined' && Office.onReady) {
-    /* Office.onReady resolves once office.js has talked to the host. Outside a
-     * host it never resolves, so a timeout keeps the page usable in a plain
-     * browser. */
-    var timedOut = false;
-    var timer = setTimeout(function () { timedOut = true; start(); }, 4000);
-    Office.onReady(function (info) {
-      if (timedOut) return;
-      clearTimeout(timer);
-      officeInfo = info || {};
-      try {
-        if (Office.context && Office.context.document &&
-            Office.context.document.settings) {
-          officeSettings = Office.context.document.settings;
-        }
-      } catch (e) { officeSettings = null; }
+  function useHost(info) {
+    officeInfo = info || {};
+    try {
+      if (Office.context && Office.context.document &&
+          Office.context.document.settings) {
+        officeSettings = Office.context.document.settings;
+      }
+    } catch (e) { officeSettings = null; }
+    if (started) {
+      /* office.js answered late: pick up the construction stored in the
+       * presentation and say so. */
+      loadState();
+      draw();
+      setMeta();
+    } else {
       start();
-    });
-  } else {
-    start();
+    }
   }
+
+  /* Office.js is fetched here rather than with a <script> tag in <head>: a
+   * slow or blocked CDN then never keeps the board from appearing. The board
+   * draws first; Office.onReady() only upgrades it to a host page. */
+  function bootOffice() {
+    var s = document.createElement('script');
+    s.src = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js';
+    s.onload = function () {
+      if (typeof Office !== 'undefined' && Office.onReady) {
+        Office.onReady(useHost);
+      }
+    };
+    s.onerror = function () { /* plain browser behaviour */ };
+    document.getElementsByTagName('head')[0].appendChild(s);
+  }
+
+  start();
+  bootOffice();
 })();
 </script>
 </body>

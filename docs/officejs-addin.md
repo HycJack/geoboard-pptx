@@ -4,7 +4,7 @@ A geometry board that lives **on a slide** and is a live web page: the
 interactive direction of the project, the successor to the ActiveX control in
 the root of this repository.
 
-![The demo page in a browser](screenshot.png)
+![The demo page in a browser](addin/screenshot.png)
 
 ## What is in this folder
 
@@ -52,8 +52,22 @@ The same page runs in a normal browser, where the construction is kept in
    settings.
 
 On Windows PowerPoint the add-in page runs in WebView2; on Mac in WKWebView;
-in PowerPoint on the web in an iframe. The page therefore has to load as
-ordinary HTTPS content there.
+in PowerPoint on the web in an iframe. **This machine's PowerPoint 2016
+(16.0.4266) has no WebView2: it loads the page in the old IE engine** (checked
+with `Get-Process POWERPNT | Modules`: `mshtml.dll`, `jscript9.dll`,
+`ieframe.dll`; no `msedgewebview2.exe` child process while the add-in is
+inserted). `demo.html` therefore has to stay within what that engine can do:
+
+- ES5 only (no `let`/`const`, arrow functions, template literals).
+- No `Math.hypot` (a small local `hypot()` is used), no `PointerEvent`
+  (plain `mousedown`/`mousemove`/`mouseup` and `touch*` listeners).
+- No flexbox: plain blocks, and the canvas is sized from the window.
+- No CSS custom properties (`var(--x)`) for the layout: each colour is written
+  out, with the `var()` line kept after it for the newer engines.
+- No `<script>` tag in `<head>`: `office.js` is appended to the head after the
+  board has drawn, so a slow or blocked CDN cannot keep the panel blank.
+- Uncaught errors are printed into the status line (`window.onerror`) instead of
+  leaving a blank panel.
 
 ## What has been checked, and what has not
 
@@ -65,7 +79,7 @@ python -m http.server 8099 --directory docs/addin
 chrome --headless=new --dump-dom http://127.0.0.1:8099/selftest.html
 ```
 
-They open `demo.html` in an iframe and drive it with real pointer and keyboard
+They open `demo.html` in an iframe and drive it with real mouse and keyboard
 events. The last run, in a plain browser, gave 16 PASS lines and 0 failures:
 
 ```
@@ -87,10 +101,26 @@ PASS Reset restores the view
 PASS all checks done  (0 failed)
 ```
 
-The manifest itself was parsed as XML, but the official manifest validator
-(`office-addin-manifest`) was **not** run: the machine is short of disk space
-for the npm install, and there is no network here. Uploading `manifest.xml` in
-PowerPoint is the real check.
+The manifest was validated with the official `office-addin-manifest` 3.0.1
+(`node cli.js validate`) on the filled-in copy: **"The manifest is valid."**
+The repository copy still contains the two placeholders, so the validator
+reports a malformed icon URL on it until they are replaced. PowerPoint's
+`My Add-ins` dialog is the real check of the upload.
+
+### First try in this PowerPoint: blank panel
+
+The panel came up blank when the add-in was inserted on this machine's
+PowerPoint 2016. Page and manifest were both served (200) and the manifest
+passed the validator, so the page was reaching the host but the old IE engine
+was choking on the ES6/flex/CSS-variable page (and on `<script>` in `<head>`
+blocking the first paint). The page has since been rewritten to ES5 with plain
+block layout, mouse events and the deferred `office.js` load described above.
+A browser run after the rewrite: 16 PASS, 0 failed, three times in a row.
+
+**Not confirmed yet**: the blank panel is fixed in PowerPoint. Insert the
+add-in again (or reselect GeoBoard after refreshing the manifest) and check
+that the board draws. If it is still blank, the status line (`#meta`) now
+prints the JavaScript error instead of staying empty; send that line.
 
 ### Still to test in PowerPoint
 

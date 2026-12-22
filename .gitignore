@@ -15,3 +15,4 @@ board.png
 # local test leftovers
 selftest.exe
 trace.log
+.addin-test/

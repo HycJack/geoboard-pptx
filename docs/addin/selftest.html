@@ -49,9 +49,11 @@
   }
 
   function pointer(win, el, type, x, y) {
-    el.dispatchEvent(new win.PointerEvent(type, {
-      clientX: x, clientY: y, button: 0, buttons: type === 'pointerdown' ? 1 : 0,
-      pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, isPrimary: true
+    /* the demo listens to plain mouse events (the add-in host in PowerPoint
+     * 2016 has no PointerEvent), so the test sends those */
+    el.dispatchEvent(new win.MouseEvent(type, {
+      clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0,
+      bubbles: true, cancelable: true
     }));
   }
 
@@ -104,9 +106,9 @@
     var before = win.__geoboard.state();
     var b = win.__geoboard.toScreen(1);
     var eBefore = win.__geoboard.intersections().E;
-    pointer(win, canvas, 'pointerdown', rect.left + b.x, rect.top + b.y);
-    pointer(win, canvas, 'pointermove', rect.left + b.x + 80, rect.top + b.y - 40);
-    pointer(win, canvas, 'pointerup', rect.left + b.x + 80, rect.top + b.y - 40);
+    pointer(win, canvas, 'mousedown', rect.left + b.x, rect.top + b.y);
+    pointer(win, canvas, 'mousemove', rect.left + b.x + 80, rect.top + b.y - 40);
+    pointer(win, canvas, 'mouseup', rect.left + b.x + 80, rect.top + b.y - 40);
     var after = win.__geoboard.state();
     record('drag moves B', !near(after.pts[1].x, before.pts[1].x, 1e-9) || !near(after.pts[1].y, before.pts[1].y, 1e-9),
       JSON.stringify(after.pts[1]));
@@ -131,8 +133,8 @@
     record('the drag is saved', !!saved);
 
     /* Tab selects the next point, arrows nudge it by 0.1 (Shift: 0.5) */
-    pointer(win, canvas, 'pointerdown', rect.left + 1, rect.top + 1);
-    pointer(win, canvas, 'pointerup', rect.left + 1, rect.top + 1);
+    pointer(win, canvas, 'mousedown', rect.left + 1, rect.top + 1);
+    pointer(win, canvas, 'mouseup', rect.left + 1, rect.top + 1);
     var base = win.__geoboard.state();
     key(win, 'Tab');
     var sel = win.__geoboard.state().selected;
