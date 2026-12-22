@@ -80,6 +80,7 @@ DEFINE_GUID(IID_IPropertyPage, 0xb196b28d, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xa
 #define IDC_PROP_SNAP 1012
 #define IDC_PROP_RADIUS 1013
 #define IDC_PROP_E 1014
+#define IDC_PROP_F 1015
 
 // IGeoBoard, in IDL declaration order (a dual interface also carries the
 // IDispatch methods in front of its own).
@@ -121,6 +122,9 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_CanRedo(VARIANT_BOOL *v) = 0;
     virtual HRESULT STDMETHODCALLTYPE Redo(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetView(double cx, double cy, double zoom) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_F_X(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_F_Y(double *v) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_HasSecondIntersection(VARIANT_BOOL *v) = 0;
 };
 
 static int g_checks, g_failed;
@@ -883,6 +887,24 @@ int main(void) {
                     check(meets == VARIANT_TRUE && shown[0] != 0 && strcmp(shown, want) == 0,
                           "the page shows the intersection E beside the fields (0.53.0)");
                 }
+                {
+                    // Round 0.64.0: the other end of the chord, F.
+                    double fx = 0, fy = 0;
+                    VARIANT_BOOL two = VARIANT_FALSE;
+                    board->get_HasSecondIntersection(&two);
+                    char want[96];
+                    if (two == VARIANT_TRUE) {
+                        board->get_F_X(&fx);
+                        board->get_F_Y(&fy);
+                        sprintf(want, "%.6g, %.6g", fx, fy);
+                    } else {
+                        lstrcpyA(want, "none");
+                    }
+                    char shown[96] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_F, shown, sizeof shown);
+                    check(two == VARIANT_TRUE && shown[0] != 0 && strcmp(shown, want) == 0,
+                          "the page shows the second intersection F beside the fields (0.64.0)");
+                }
                 board->put_C_X(5.0);
                 board->put_C_Y(5.0);
                 board->put_D_X(5.0);
@@ -895,6 +917,10 @@ int main(void) {
                     board->get_HasIntersection(&meets);
                     check(meets == VARIANT_FALSE && strcmp(shown, "none") == 0,
                           "the page says none when the line misses the circle (0.53.0)");
+                    char shownf[96] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_F, shownf, sizeof shownf);
+                    check(strcmp(shownf, "none") == 0,
+                          "the page says none for F too when the line misses the circle (0.64.0)");
                 }
                 board->Reset();
                 page->SetObjects(1, objs);
@@ -903,6 +929,10 @@ int main(void) {
                     GetDlgItemTextA(dlg, IDC_PROP_E, shown, sizeof shown);
                     check(shown[0] != 0 && strcmp(shown, "none") != 0,
                           "moving the line back shows E again (0.53.0)");
+                    char shownf[96] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_F, shownf, sizeof shownf);
+                    check(shownf[0] != 0 && strcmp(shownf, "none") != 0,
+                          "moving the line back shows F again too (0.64.0)");
                 }
             }
             if (SUCCEEDED(hr) && dlg) {
@@ -967,13 +997,13 @@ int main(void) {
                         page->Move(&pr);
                         RECT cr;
                         GetClientRect(dlg, &cr);
-                        static const int ids[14] = {
+                        static const int ids[15] = {
                             IDC_PROP_AX, IDC_PROP_AY, IDC_PROP_BX, IDC_PROP_BY,
                             IDC_PROP_CX, IDC_PROP_CY, IDC_PROP_DX, IDC_PROP_DY,
                             IDC_PROP_ZOOM, IDC_PROP_VCX, IDC_PROP_VCY, IDC_PROP_SNAP,
-                            IDC_PROP_RADIUS, IDC_PROP_E };
+                            IDC_PROP_RADIUS, IDC_PROP_E, IDC_PROP_F };
                         bool allIn = true;
-                        for (int i = 0; i < 14; i++) {
+                        for (int i = 0; i < 15; i++) {
                             HWND c = GetDlgItem(dlg, ids[i]);
                             RECT r;
                             if (!c || !GetWindowRect(c, &r)) { allIn = false; continue; }
@@ -981,7 +1011,7 @@ int main(void) {
                             ScreenToClient(dlg, &p1);
                             if (p1.x > cr.right || p1.y > cr.bottom) allIn = false;
                         }
-                        check(allIn, "all twelve fields and the two derived labels fit inside the page at the size GetPageInfo reports (finding 80, 0.53.0)");
+                        check(allIn, "all twelve fields and the three derived labels fit inside the page at the size GetPageInfo reports (finding 80, 0.53.0, 0.64.0)");
                         check(cr.right >= pr.right && cr.bottom >= pr.bottom,
                               "the page dialog's client area is the rectangle the host gave it (finding 80)");
                         if (pi2.pszTitle) CoTaskMemFree(pi2.pszTitle);
@@ -1471,6 +1501,106 @@ int main(void) {
             VariantClear(&hres);
             check(board->get_HasIntersection(NULL) == E_POINTER,
                   "HasIntersection refuses a null out pointer");
+        }
+        // The second intersection F (0.64.0): a secant meets the circle at two
+        // points, and E alone named only one end of the chord. F_X/F_Y (dispids
+        // 19/20) and HasSecondIntersection (21) are derived like E: nothing is
+        // stored, and a tangent (or a chord shorter than 1e-9 units) has E only.
+        board->Reset();
+        {
+            VARIANT_BOOL first = VARIANT_FALSE, second = VARIANT_FALSE;
+            double ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0, dx = 0, dy = 0;
+            double ex = 0, ey = 0, fx = 0, fy = 0;
+            board->get_HasIntersection(&first);
+            board->get_HasSecondIntersection(&second);
+            board->get_A_X(&ax); board->get_A_Y(&ay);
+            board->get_B_X(&bx); board->get_B_Y(&by);
+            board->get_C_X(&cx); board->get_C_Y(&cy);
+            board->get_D_X(&dx); board->get_D_Y(&dy);
+            board->get_E_X(&ex); board->get_E_Y(&ey);
+            board->get_F_X(&fx); board->get_F_Y(&fy);
+            // Expected from the four free points alone: the radius is |AB| and
+            // both intersections lie on the circle at A and on line CD.
+            double r = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+            double de = sqrt((ex - ax) * (ex - ax) + (ey - ay) * (ey - ay)) - r;
+            double df = sqrt((fx - ax) * (fx - ax) + (fy - ay) * (fy - ay)) - r;
+            double len = sqrt((dx - cx) * (dx - cx) + (dy - cy) * (dy - cy));
+            double offe = ((dx - cx) * (ey - cy) - (dy - cy) * (ex - cx)) / len;
+            double offf = ((dx - cx) * (fy - cy) - (dy - cy) * (fx - cx)) / len;
+            double sep = sqrt((fx - ex) * (fx - ex) + (fy - ey) * (fy - ey));
+            check(first == VARIANT_TRUE && second == VARIANT_TRUE &&
+                  fabs(de) < 1e-9 && fabs(df) < 1e-9 &&
+                  fabs(offe) < 1e-9 && fabs(offf) < 1e-9 && sep > 1.0,
+                  "the default construction meets the circle twice: E and F are both on the circle and on line CD (0.64.0)");
+            // E is the root the smaller t gives, F the other; on a secant both
+            // lie inside the circle's chord, so neither may be reported twice.
+            check(fabs(ex - fx) + fabs(ey - fy) > 1.0 && ex == ex && fy == fy,
+                  "E and F are two different points and both coordinates are numbers (0.64.0)");
+            // A tangent has one point: the line x = A.x + r touches the circle at
+            // the one point (A.x + r, A.y), where the two roots coincide.
+            board->put_C_X(ax + r);
+            board->put_C_Y(ay);
+            board->put_D_X(ax + r);
+            board->put_D_Y(ay + 1.0);
+            double tfx = 0, tey = 0;
+            board->get_HasSecondIntersection(&second);
+            board->get_HasIntersection(&first);
+            board->get_F_X(&tfx);
+            board->get_E_Y(&tey);
+            check(first == VARIANT_TRUE && second == VARIANT_FALSE && tfx != tfx &&
+                  fabs(tey - ay) < 1e-9,
+                  "a tangent has one intersection: HasSecondIntersection is FALSE and F_X is NaN (0.64.0)");
+            // A line that misses the circle has neither point, and both read NaN.
+            board->put_C_X(100.0); board->put_C_Y(100.0);
+            board->put_D_X(101.0); board->put_D_Y(100.0);
+            double nex = 0, nfx = 0, nfy = 0;
+            board->get_HasIntersection(&first);
+            board->get_HasSecondIntersection(&second);
+            board->get_E_X(&nex); board->get_F_X(&nfx); board->get_F_Y(&nfy);
+            check(first == VARIANT_FALSE && second == VARIANT_FALSE &&
+                  nex != nex && nfx != nfx && nfy != nfy,
+                  "a line that misses the circle has no E and no F, and all three read NaN (0.64.0)");
+            board->Reset();
+            // IDispatch: the names resolve to the dispatch IDs of the IDL, the
+            // gets return VT_R8 / VT_BOOL and a put on them is refused (they
+            // are read-only derived values).
+            LPOLESTR fname = (LPOLESTR)L"F_X";
+            LPOLESTR sname = (LPOLESTR)L"HasSecondIntersection";
+            DISPID fid = 0, sid = 0;
+            HRESULT hf2 = disp->GetIDsOfNames(IID_NULL, &fname, 1, LOCALE_USER_DEFAULT, &fid);
+            HRESULT hs2 = disp->GetIDsOfNames(IID_NULL, &sname, 1, LOCALE_USER_DEFAULT, &sid);
+            VARIANT fres, sres;
+            VariantInit(&fres);
+            VariantInit(&sres);
+            DISPPARAMS none = { NULL, NULL, 0, 0 };
+            HRESULT hget = SUCCEEDED(hf2)
+                ? disp->Invoke(fid, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &none,
+                               &fres, NULL, NULL) : E_FAIL;
+            HRESULT hget2 = SUCCEEDED(hs2)
+                ? disp->Invoke(sid, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET, &none,
+                               &sres, NULL, NULL) : E_FAIL;
+            double fexpect = 0;
+            board->get_F_X(&fexpect);
+            VARIANT fput;
+            VariantInit(&fput);
+            fput.vt = VT_R8;
+            fput.dblVal = 1.0;
+            DISPPARAMS putargs = { &fput, NULL, 1, 0 };
+            HRESULT hput2 = disp->Invoke(19, IID_NULL, LOCALE_USER_DEFAULT,
+                                        DISPATCH_PROPERTYPUT, &putargs, NULL, NULL, NULL);
+            check(SUCCEEDED(hf2) && fid == 19 && SUCCEEDED(hs2) && sid == 21 &&
+                  SUCCEEDED(hget) && fres.vt == VT_R8 && fres.dblVal == fexpect &&
+                  SUCCEEDED(hget2) && sres.vt == VT_BOOL && sres.boolVal == VARIANT_TRUE,
+                  "IDispatch reads F_X (dispid 19, VT_R8) and HasSecondIntersection (dispid 21, VT_BOOL) (0.64.0)");
+            check(hput2 == DISP_E_MEMBERNOTFOUND,
+                  "IDispatch refuses a put on F_X: the derived values are read-only (0.64.0)");
+            VariantClear(&fres);
+            VariantClear(&sres);
+            check(board->get_F_X(NULL) == E_POINTER &&
+                  board->get_F_Y(NULL) == E_POINTER &&
+                  board->get_HasSecondIntersection(NULL) == E_POINTER,
+                  "F_X, F_Y and HasSecondIntersection refuse a null out pointer (0.64.0)");
+            board->Reset();
         }
         // Finding 74: a call with the wrong number of arguments is refused
         // with DISP_E_BADPARAMCOUNT, not carried out with the extras ignored.

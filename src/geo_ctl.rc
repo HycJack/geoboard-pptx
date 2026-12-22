@@ -4,8 +4,8 @@
 1 TYPELIB "GeoBoard.tlb"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,63,0,0
-PRODUCTVERSION 0,63,0,0
+FILEVERSION 0,64,0,0
+PRODUCTVERSION 0,64,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -18,11 +18,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "GeoBoard"
             VALUE "FileDescription", "GeoBoard ActiveX geometry control"
-            VALUE "FileVersion", "0.63.0.0"
+            VALUE "FileVersion", "0.64.0.0"
             VALUE "InternalName", "GeoBoard"
             VALUE "OriginalFilename", "GeoBoard.dll"
             VALUE "ProductName", "GeoBoard"
-            VALUE "ProductVersion", "0.63.0.0"
+            VALUE "ProductVersion", "0.64.0.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -36,9 +36,9 @@ END
 // DS_CONTROL: the page sits inside the frame the host gives it (finding 80).
 // Without it the dialog kept a caption frame, so at the size PROPPAGEINFO::size
 // reports the client area was 16 px shorter than the fields and the last rows
-// were cut off. The template is 152 DLU tall: the last row (the derived
-// values, y=140 + 8) must not touch the bottom edge.
-IDD_GEOPROP DIALOGEX 0, 0, 194, 152
+// were cut off. The template is 168 DLU tall: the last row (the second
+// intersection F, y=156 + 8) must not touch the bottom edge.
+IDD_GEOPROP DIALOGEX 0, 0, 194, 168
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
 CAPTION "GeoBoard"
@@ -71,4 +71,6 @@ BEGIN
     LTEXT           "", IDC_PROP_RADIUS, 48, 140, 48, 8
     LTEXT           "E", -1, 104, 140, 14, 8
     LTEXT           "", IDC_PROP_E, 122, 140, 68, 8
+    LTEXT           "F", -1, 10, 156, 14, 8
+    LTEXT           "", IDC_PROP_F, 48, 156, 96, 8
 END

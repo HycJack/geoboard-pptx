@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.64.0 — 2026-12-22
+
+- The second intersection F of line CD with the circle: a secant meets the
+  circle twice and `E_X`/`E_Y` named only one end of the chord. New read-only
+  properties `F_X` (DISPID 19), `F_Y` (20) and `HasSecondIntersection` (21,
+  `VARIANT_BOOL`), declared after `SetView` so the vtable slots keep their
+  order. `F_X`/`F_Y` read `NaN` at a tangent (within 1e-9 units) or when the
+  line misses the circle; nothing is stored, so the streams, the undo history
+  and the `Change` events are unchanged. The second point is drawn as a dot
+  labelled `F` in a second colour, and the property page gains a read-only `F`
+  row below `E` (template 152 → 168 DLU).
+- `tools\selftest.cpp` 324 → 334 checks, 0 failed. Smoke all twenty-one checks
+  `True`.
+
 ## 0.63.0 — 2026-12-22
 
 - `IClassFactory::CreateInstance` ignored the COM aggregation rules

@@ -11,10 +11,14 @@ One `Board` struct holds four free points; everything else is derived:
 | line CD | infinite line through C and D, clipped to the view |
 | circle | centre A, radius \|AB\| |
 | E | first intersection of line CD with the circle |
+| F | second intersection of line CD with the circle (a secant only) |
 
-`line_circle()` solves the quadratic; it returns the parameter `t` nearer the
-line's start, so E is the "first" intersection and moves continuously with the
-line. When the line misses the circle, E simply is not drawn.
+`line_circle_both()` solves the quadratic and returns 0, 1 or 2 points; the
+two roots are told apart by the chord between them, so a chord shorter than
+`1e-9` world units counts as the single point it is (a tangent). `E` is the
+root with the smaller parameter `t` along C → D and `F` the other; `line_circle()`
+is `line_circle_both(...) > 0`, so E keeps its meaning. When the line misses
+the circle neither is drawn; a tangent draws E only.
 
 The view (`make_view`) maps a fixed world box (`x` in [-5.8, 5.8], `y` in
 [-5.0, 3.6], y up) into the client rectangle, keeping the aspect ratio with
@@ -140,13 +144,15 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   object for `IGeoBoard` before storing it and answers `E_NOINTERFACE` for
   one that does not have it (finding 73), so the frame can leave the page out
   rather than show one whose every `Apply` fails. The template carries
-  `DS_CONTROL` and is 152 DLU tall (`kPropDluH`): a page has no frame of its
+  `DS_CONTROL` and is 168 DLU tall (`kPropDluH`): a page has no frame of its
   own, and its fields must fit the size `PROPPAGEINFO::size` reports, because
-  the host sizes the page to exactly that (finding 80). The bottom row holds
-  two read-only `LTEXT` labels — the circle's radius and the intersection E
-  (`x, y`, or `none` when line CD misses the circle) — filled by the same
+  the host sizes the page to exactly that (finding 80). The bottom rows hold
+  three read-only `LTEXT` labels — the circle's radius and the intersections E
+  and F (`x, y`, or `none` when line CD misses the circle, and `none` for F at
+  a tangent) — filled by the same
   `load_fields()` that fills the edit fields, from `get_Radius`,
-  `get_HasIntersection`, `get_E_X` and `get_E_Y` (0.53.0). They are outside
+  `get_HasIntersection`, `get_E_X` and `get_E_Y`, `get_HasSecondIntersection`,
+  `get_F_X` and `get_F_Y` (0.53.0, 0.64.0). They are outside
   the `EN_CHANGE` range, so they never make the page dirty, and `Apply` writes
   no value for them.
 
@@ -174,7 +180,11 @@ it runs `line_circle` and answers `VARIANT_TRUE`/`VARIANT_FALSE`, so the
 `NaN` of `E_X`/`E_Y` does not have to be compared with itself. It has no
 state, so nothing to persist or undo; `GetIDsOfNames` finds it through the
 type library, whose `propget`-only declaration makes a `DISPATCH_PROPERTYPUT`
-answer `DISP_E_MEMBERNOTFOUND`.
+answer `DISP_E_MEMBERNOTFOUND`. `F_X`/`F_Y` (DISPID 19, 20) and
+`HasSecondIntersection` (DISPID 21) are the same kind of computed value for
+the second intersection (0.64.0): `F_X`/`F_Y` read `NaN` unless
+`line_circle_both` returns two points, and `HasSecondIntersection` says when
+they are numbers.
 
 `GetTypeInfo`/`GetTypeInfoCount` load the control's own type library through`LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT)`, falling back to
 `LoadTypeLib` on the DLL itself, and answer with the `IGeoBoard` or the coclass

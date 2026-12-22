@@ -84,6 +84,14 @@ library GeoBoardLib
         // each. Declared after Redo so the existing vtable slots keep their
         // order.
         [id(106), helpstring("Set the view centre (x, y) and zoom in one step")] HRESULT SetView([in] double cx, [in] double cy, [in] double zoom);
+        // The second intersection of line CD with the circle (0.64.0): a secant
+        // meets the circle at two points, so E alone left the other end of the
+        // chord unnamed. F_X and F_Y read NaN when the line is a tangent (E
+        // only) or misses the circle; HasSecondIntersection says which.
+        // Declared after SetView so the existing vtable slots keep their order.
+        [propget, id(19), helpstring("x of the second intersection F")] HRESULT F_X([out, retval] double *value);
+        [propget, id(20), helpstring("y of the second intersection F")] HRESULT F_Y([out, retval] double *value);
+        [propget, id(21), helpstring("TRUE when line CD meets the circle twice, so F exists")] HRESULT HasSecondIntersection([out, retval] VARIANT_BOOL *value);
     };
 
     [

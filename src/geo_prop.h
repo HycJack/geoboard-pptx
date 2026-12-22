@@ -24,12 +24,15 @@
 // EN_CHANGE and never count as an edit.
 #define IDC_PROP_RADIUS 1013
 #define IDC_PROP_E 1014
+// The second intersection F (0.64.0), shown the same way as E: the two
+// coordinates, or none.
+#define IDC_PROP_F 1015
 
 // The page dialog's size in dialog units (the template below), used to answer
-// PROPPAGEINFO::size. The height is the template's: the last row ends at 147
-// DLU, so 152 leaves a little space and the page opens fully inside it
-// (finding 80).
+// PROPPAGEINFO::size. The height is the template's: the last row ends at 164
+// DLU (the F row added in 0.64.0), so 168 leaves a little space and the page
+// opens fully inside it (finding 80).
 #define kPropDluW 194
-#define kPropDluH 152
+#define kPropDluH 168
 
 #endif

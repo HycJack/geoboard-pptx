@@ -32,6 +32,8 @@ values derived from them are read-only.
 | `SetPoint` | 104 | method | call | move one free point (0 = A, 1 = B, 2 = C, 3 = D) to (x, y) in one call: one undo step and one `Change("point")`; a bad index, a non-finite or out-of-range coordinate is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with nothing moved, and a move to the point's own place is a no-op |
 | `HasIntersection` | 17 | VARIANT_BOOL | get | true while line CD meets the circle at A through B, so `E_X`/`E_Y` are numbers rather than `NaN`; read-only |
 | `SetView` | 106 | method | call | set the centre and the zoom in one call: one undo step and one `Change("view")`; a centre past 1e6 or a zoom outside [0.25, 8] is refused (`E_INVALIDARG`, `DISP_E_BADPARAMCOUNT` through `IDispatch`) with the view left as it was, and a view already shown is a no-op |
+| `F_X`, `F_Y` | 19, 20 | double | get | second intersection F of line CD and the circle (the other end of the chord); `NaN` at a tangent or when the line misses the circle |
+| `HasSecondIntersection` | 21 | VARIANT_BOOL | get | true when line CD meets the circle at two points, so `F_X`/`F_Y` are numbers; read-only |
 
 The view properties describe which part of the world the control shows. With
 `Zoom = 1` the box is `[-5.8, 5.8] x [-5.0, 3.6]`, centred on `(0, -0.7)`.
@@ -80,7 +82,11 @@ never reaches the board. Reading `E_X`/`E_Y` when line CD misses the circle
 gives `NaN`, the same way the drawing omits E in that case; `HasIntersection`
 answers `VARIANT_TRUE`/`VARIANT_FALSE` for that case without comparing a
 coordinate with itself, and a put through `IDispatch` answers
-`DISP_E_MEMBERNOTFOUND` (the type library declares it `propget` only).
+`DISP_E_MEMBERNOTFOUND` (the type library declares it `propget` only). The
+second intersection `F_X`/`F_Y` (DISPID 19, 20) is the other end of the
+chord: `NaN` when the line is a tangent (a chord shorter than 1e-9 world
+units) or misses the circle, and `HasSecondIntersection` (DISPID 21) answers
+when it is a number, the same way as `HasIntersection` for E (0.64.0).
 
 The event has one sink at a time: a second `Advise` answers
 `CONNECT_E_ADVISELIMIT`, and `Unadvise` must be called with the cookie returned
@@ -252,7 +258,7 @@ middle-button pan during a left drag ends the drag, and a left press during a
 middle-button pan ends the pan. `IClassFactory::CreateInstance` is checked for the aggregation rules (finding 90): an outer unknown with an interface other than `IID_IUnknown` answers `E_NOINTERFACE`, an outer unknown with `IID_IUnknown` creates the control, and the property page class answers `CLASS_E_NOAGGREGATION`. A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), SetObjects refuses an object that is not a GeoBoard (finding 73), and IDispatch refuses calls with the wrong argument count (finding 74), refuses a riid other than IID_NULL with DISP_E_UNKNOWNINTERFACE (finding 84), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68), SetObjects takes several objects and Apply writes an edited field into all of them (finding 83), and the two read-only labels show the radius and E (or `none` when the line misses the circle) as the control has them (0.53.0). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (324 checks) and exits non-zero if any failed. It
+prints one line per check (334 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 

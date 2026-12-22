@@ -6,8 +6,9 @@
 // Register (current user, HKCU):  register.cmd  or  regsvr32 GeoBoard.dll
 //
 // The control keeps four free points (A, B, C, D), a segment AB, a line through C
-// and D, and a circle centred at A through B. E is the first intersection of the
-// line and the circle and recomputes whenever a free point moves.
+// and D, and a circle centred at A through B. E and F are the intersections of
+// the line and the circle (a tangent has E only) and recompute whenever a free
+// point moves.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -42,6 +43,9 @@ enum {
     DISPID_VIEW_CX, DISPID_VIEW_CY, DISPID_ZOOM, DISPID_SNAP, DISPID_CAN_UNDO,
     DISPID_HAS_INTERSECTION = 17,
     DISPID_CAN_REDO = 18,
+    DISPID_F_X = 19,
+    DISPID_F_Y = 20,
+    DISPID_HAS_SECOND_INTERSECTION = 21,
     DISPID_RESET = 100, DISPID_RESET_VIEW, DISPID_UNDO, DISPID_FIT_VIEW, DISPID_SET_POINT,
     DISPID_REDO = 105,
     DISPID_SET_VIEW = 106
@@ -68,21 +72,35 @@ static double circle_radius(const Board &b) {
     return sqrt(dx * dx + dy * dy);
 }
 
-// the first intersection of the line through C and D with the circle at A
-static bool line_circle(const Board &b, Pt *out) {
+// The intersections of the line through C and D with the circle at A. A secant
+// meets the circle twice (first, second), a tangent once (first only) and a
+// line that misses it not at all; the count is the return value. The two roots
+// are told apart by the chord between them: at a tangent they differ, in
+// floating point, by rounding only, so a chord shorter than 1e-9 world units
+// counts as the single point it is. E is the first (smaller t along C -> D),
+// F the second (0.64.0).
+static int line_circle_both(const Board &b, Pt *first, Pt *second) {
     double r = circle_radius(b);
     double dx = b.D.x - b.C.x, dy = b.D.y - b.C.y;
     double fx = b.C.x - b.A.x, fy = b.C.y - b.A.y;
     double a = dx * dx + dy * dy;
-    if (a < 1e-12) return false;
+    if (a < 1e-12) return 0;
     double bq = 2 * (fx * dx + fy * dy);
     double c = fx * fx + fy * fy - r * r;
     double disc = bq * bq - 4 * a * c;
-    if (disc < 0) return false;
-    double t = (-bq - sqrt(disc)) / (2 * a);
-    out->x = b.C.x + t * dx;
-    out->y = b.C.y + t * dy;
-    return true;
+    if (disc < 0) return 0;
+    double s = sqrt(disc);
+    double t = (-bq - s) / (2 * a);
+    if (first) { first->x = b.C.x + t * dx; first->y = b.C.y + t * dy; }
+    if (s / sqrt(a) <= 1e-9) return 1;          // tangent: the two roots coincide
+    double t2 = (-bq + s) / (2 * a);
+    if (second) { second->x = b.C.x + t2 * dx; second->y = b.C.y + t2 * dy; }
+    return 2;
+}
+
+// the first intersection of the line through C and D with the circle at A
+static bool line_circle(const Board &b, Pt *out) {
+    return line_circle_both(b, out, NULL) > 0;
 }
 
 // ---- rendering -----------------------------------------------------------
@@ -338,6 +356,20 @@ static void draw_board(const Board &b, const ViewState &vs, int sel, double snap
         DeleteObject(br);
         TextOutA(dc, cx + 8, cy - 20, "E", 1);
     }
+    // The second intersection F (0.64.0), when the line is a secant: drawn like
+    // E in a different colour so the two ends of the chord can be told apart.
+    Pt f;
+    if (line_circle_both(b, NULL, &f) == 2) {
+        HBRUSH br = CreateSolidBrush(RGB(147, 51, 234));
+        HGDIOBJ ob = SelectObject(dc, br);
+        HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
+        int cx = (int)v.px(f.x), cy = (int)v.py(f.y);
+        Ellipse(dc, cx - 5, cy - 5, cx + 5, cy + 5);
+        SelectObject(dc, op);
+        SelectObject(dc, ob);
+        DeleteObject(br);
+        TextOutA(dc, cx + 8, cy - 20, "F", 1);
+    }
 
     if (oldFont) SelectObject(dc, oldFont);
     if (font) DeleteObject(font);
@@ -389,6 +421,9 @@ struct IGeoBoard : public IDispatch {
     virtual HRESULT STDMETHODCALLTYPE get_CanRedo(VARIANT_BOOL *value) = 0;
     virtual HRESULT STDMETHODCALLTYPE Redo(void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetView(double cx, double cy, double zoom) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_F_X(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_F_Y(double *value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_HasSecondIntersection(VARIANT_BOOL *value) = 0;
 };
 
 class GeoCtl;
@@ -892,6 +927,13 @@ class GeoCtl : public IOleObject,
             Pt e;
             if (!line_circle(m_board, &e)) return NAN;
             return id == DISPID_E_X ? e.x : e.y;
+        }
+        // The second intersection (0.64.0): NaN unless the line is a secant, so
+        // a script asks HasSecondIntersection first, as it does for E.
+        if (id == DISPID_F_X || id == DISPID_F_Y) {
+            Pt e, f;
+            if (line_circle_both(m_board, &e, &f) < 2) return NAN;
+            return id == DISPID_F_X ? f.x : f.y;
         }
         if (id == DISPID_RADIUS) return circle_radius(m_board);
         if (id == DISPID_SNAP) return m_snap;
@@ -1494,7 +1536,18 @@ class GeoCtl : public IOleObject,
             }
             return S_OK;
         }
-        if ((id >= DISPID_A_X && id <= DISPID_ZOOM) || id == DISPID_SNAP) {
+        if (id == DISPID_HAS_SECOND_INTERSECTION) {
+            if (result) {
+                VARIANT_BOOL b = VARIANT_FALSE;
+                get_HasSecondIntersection(&b);
+                VariantInit(result);
+                result->vt = VT_BOOL;
+                result->boolVal = b;
+            }
+            return S_OK;
+        }
+        if ((id >= DISPID_A_X && id <= DISPID_ZOOM) || id == DISPID_SNAP ||
+            id == DISPID_F_X || id == DISPID_F_Y) {
             if (result) {
                 VariantInit(result);
                 result->vt = VT_R8;
@@ -1589,6 +1642,16 @@ class GeoCtl : public IOleObject,
         *v = line_circle(m_board, &e) ? VARIANT_TRUE : VARIANT_FALSE;
         return S_OK;
     }
+    // The second intersection F (0.64.0): a secant meets the circle twice, a
+    // tangent once. F_X and F_Y read NaN unless this is TRUE, and like E they
+    // are derived from the four free points: nothing to persist or undo.
+    STDMETHODIMP get_HasSecondIntersection(VARIANT_BOOL *v) {
+        if (!v) return E_POINTER;
+        *v = line_circle_both(m_board, NULL, NULL) >= 2 ? VARIANT_TRUE : VARIANT_FALSE;
+        return S_OK;
+    }
+    STDMETHODIMP get_F_X(double *v) { return get_value(DISPID_F_X, v); }
+    STDMETHODIMP get_F_Y(double *v) { return get_value(DISPID_F_Y, v); }
     // The view (centre and zoom) in one call: one undo step and one
     // Change("view"). A centre past the bound or a zoom outside [0.25, 8] is
     // E_INVALIDARG with the view left as it was.
@@ -3048,6 +3111,19 @@ class GeoPropPage : public IPropertyPage {
                 lstrcpyA(text, "none");
             }
             if (m_dlg) SetDlgItemTextA(m_dlg, IDC_PROP_E, text);
+            // The second intersection F (0.64.0): a secant has both, a tangent
+            // or a line that misses the circle says "none".
+            VARIANT_BOOL second = VARIANT_FALSE;
+            b->get_HasSecondIntersection(&second);
+            if (second == VARIANT_TRUE) {
+                double fx2 = 0, fy2 = 0;
+                b->get_F_X(&fx2);
+                b->get_F_Y(&fy2);
+                sprintf(text, "%.6g, %.6g", fx2, fy2);
+            } else {
+                lstrcpyA(text, "none");
+            }
+            if (m_dlg) SetDlgItemTextA(m_dlg, IDC_PROP_F, text);
         }
         m_loading = false;
         b->Release();

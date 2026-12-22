@@ -3,7 +3,8 @@
 GeoBoard is a small ActiveX control for Windows that turns a PowerPoint slide
 into an interactive construction. Four free points **A**, **B**, **C**, **D**,
 the segment AB, the line through C and D, the circle centred at A through B,
-and **E**, the first intersection of that line and the circle. In a slide show
+and **E** and **F**, the two intersections of that line and the circle (a
+tangent has one, E). In a slide show
 you drag a free point with the mouse and everything built on it follows.
 
 It is the PowerPoint counterpart of the geometry board prototype in
@@ -84,7 +85,8 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   single view properties give one step and one event each). `SetPoint(index, x, y)` moves one free point
   in both coordinates in one call, with one undo step and one event.
   `HasIntersection` is a read-only flag that says whether line CD meets the
-  circle, because `E_X`/`E_Y` read `NaN` when it does not. See
+  circle, because `E_X`/`E_Y` read `NaN` when it does not; `F_X`/`F_Y` and
+  `HasSecondIntersection` give the other end of the chord (0.64.0). See
   [`docs/automation.md`](docs/automation.md) for the property table, the event
   and how to reach them.
 - In a slide show the wheel zooms about the cursor and a middle-button drag
@@ -108,13 +110,13 @@ there. This is PowerPoint's behaviour, not a limitation of the control.
   nothing to undo, and loading a stored object clears the history.
 - The control's property page (the container's Properties command) edits the
   four points, the view and the grid step, and shows the circle's radius and
-  the intersection E (`x, y`, or `none` when line CD misses the circle) as
-  read-only labels.
+  the intersections E and F (`x, y`, or `none` when line CD misses the circle,
+  and `none` for F at a tangent) as read-only labels.
 
 ## What does not
 
-- The construction is fixed: four points, the circle, the line and E. No
-  further objects can be added.
+- The construction is fixed: four points, the circle, the line and its two
+  intersections E and F. No further objects can be added.
 - The picture on the slide is refreshed when a drag or view change ends, not
   while it runs.
 - `Slide.Shapes("GeoBoard1").OLEFormat.Object` in PowerPoint returns a shell
@@ -150,7 +152,7 @@ are needed. It registers the CLSID
 the type library `{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}` 1.0. Unregister with
 `regsvr32 /u GeoBoard.dll`.
 
-The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.63.0.0
+The DLL's file/product version follows [`CHANGELOG.md`](CHANGELOG.md) (0.64.0.0
 at the time of writing); the type library version and the control's `Version`
 registry value stay `1.0`, which is the OLE/typelib version, not the product
 release. See finding 25 in [`docs/audit.md`](docs/audit.md).
@@ -228,7 +230,7 @@ Windows, 64-bit PowerPoint 16.0.4266.1001, MSVC 2022 build tools:
   click that only selects a point: True`, `still saved after a middle click
   without a move: True`), where before the click made PowerPoint save a deck
   that had not changed (finding 42).
-- `tools\selftest.exe`: 324 checks, 0 failed — the DLL's own version resource
+- `tools\selftest.exe`: 334 checks, 0 failed — the DLL's own version resource
   (fixed `FileVersion`/`ProductVersion` fields and the two strings all name the
   same release, finding 87), direct interface, `IDispatch`
   name lookup/invoke, a refused `NaN` write, the grid (`Snap`, refused values,

@@ -9,6 +9,42 @@ the scripting round, then each later round added its own block at the top of
 the file (findings 20-90, newest first; feature rounds are titled `Added` and
 carry no finding number).
 
+## Added (second intersection round)
+
+### 0.64.0 — the second intersection F of line CD with the circle
+
+Not a fix: a secant meets the circle at two points, and `E_X`/`E_Y` named only
+the first end of the chord (the root with the smaller parameter along C → D).
+A lesson about chords, the power of a point or the two intersections of a
+line and a circle could not say where the other one is.
+
+- Change: three new read-only `propget`s, declared after `SetView` in
+  `geo_ctl.idl` and the class so the existing vtable slots keep their order:
+  `F_X` (DISPID 19), `F_Y` (DISPID 20) and `HasSecondIntersection` (DISPID 21,
+  `VARIANT_BOOL`). `F_X`/`F_Y` read `NaN` when the line is a tangent (E only)
+  or misses the circle; like `E_X`/`E_Y` they are derived from the four free
+  points and store nothing, so nothing changes in the persistence streams, the
+  undo history or the `Change` events.
+- The roots are told apart by the chord between them: at a chord shorter than
+  `1e-9` world units (a tangent, up to rounding) there is one intersection and
+  `HasSecondIntersection` is `FALSE`. `line_circle` now calls
+  `line_circle_both`, so `E` and `HasIntersection` keep their old answers.
+- Drawn: the second intersection is a filled dot in a different colour
+  (`RGB(147, 51, 234)`) with the label `F`, only when the line is a secant
+  (E is unchanged). The property page gains a read-only `F` row below `E`
+  (`x, y` at `%.6g` or `none`), filled by `load_fields()`. The template grows
+  from 152 to 168 DLU and `kPropDluH` with it.
+- Checked: `tools\selftest.cpp` (324 → 334 checks, 0 failed): on the default
+  construction both E and F lie on the circle at A and on line CD (derived from
+  the four coordinates alone) and are apart; a tangent gives
+  `HasSecondIntersection = FALSE`, `F_X` NaN and E on the circle; a line that
+  misses the circle gives all three NaN; `GetIDsOfNames` 19/21 and `Invoke`
+  read `VT_R8` / `VT_BOOL`, a put on `F_X` is refused with
+  `DISP_E_MEMBERNOTFOUND`, and a null out pointer gives `E_POINTER`; the page
+  shows F as `x, y`, `none` when the line misses the circle, and again after
+  `Reset()`; the layout check covers the fifteen children inside the size
+  `GetPageInfo` reports. Smoke re-run: twenty-one checks `True`.
+
 ## Fixed (aggregation round)
 
 ### 90. `IClassFactory::CreateInstance` ignored the COM aggregation rules
