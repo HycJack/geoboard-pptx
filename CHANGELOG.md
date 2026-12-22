@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.70.0 — 2026-12-22
+
+- `IOleObject::Close` ignored its `dwSaveOption` argument and closed the object
+  for every value, so a container that asked for the changes to be saved on
+  close (`OLECLOSE_SAVEIFDIRTY`) was never asked to save them
+  (`IOleClientSite::SaveObject`) and the unapplied edit went away with the
+  object (finding 95). `Close` now saves a dirty object through the client site
+  before it leaves the running state, returns the failure without closing when
+  the save is refused, and asks nothing for `OLECLOSE_NOSAVE` or a clean
+  object.
+- `tools\selftest.cpp` 347 → 351 checks: fresh instances marked dirty with
+  `InitNew` and given a fake client site; `Close(OLECLOSE_SAVEIFDIRTY)` makes
+  the site hear exactly one `SaveObject`, `Close(OLECLOSE_NOSAVE)` hears none,
+  a clean object hears none, and a refused save on `OLECLOSE_PROMPTSAVE`
+  returns `E_FAIL` with the object still in place active. With the save call
+  disabled the build fails two checks (`351 checks, 2 failed`).
+- 351 checks, 0 failed. Smoke all twenty-one checks `True`.
+
 ## 0.69.0 — 2026-12-22
 
 - `GeoPropPage::Deactivate` destroyed the dialog and `Activate` reloaded every

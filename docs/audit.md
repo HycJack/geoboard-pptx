@@ -6,8 +6,46 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-94, newest first; feature rounds are titled `Added` and
+the file (findings 20-95, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (close option round)
+
+### 95. Close ignored its dwSaveOption: a dirty object was closed without ever asking the container to save it
+
+`IOleObject::Close(DWORD dwSaveOption)` says what is to happen to the
+object's changes on the way from the running state to the loaded state.
+`OLECLOSE_SAVEIFDIRTY` asks for a dirty object to be saved first,
+`OLECLOSE_PROMPTSAVE` asks the object to prompt (Office's own user model: for
+an in-place object, prompt through the container), and `OLECLOSE_NOSAVE`
+drops the changes. The control ignored the argument completely: it
+deactivated, dropped its client site and answered `S_OK` for every value. A
+container that asked for a save on close was never told
+(`IOleClientSite::SaveObject`) that the object still had changes, and the
+unapplied edit went away with the object.
+
+- Fix: `Close` looks at `saveOption`. When the object is dirty and the option
+  is not `OLECLOSE_NOSAVE`, it calls `IOleClientSite::SaveObject` **before**
+  leaving the running state, and returns the failure without closing when the
+  container refuses the save (the container decides what to do, as the OLE 2
+  user model describes; `OLE_E_PROMPTSAVECANCELLED` is the container's own
+  way of saying the user cancelled). A clean object asks for nothing, and
+  `OLECLOSE_NOSAVE` never calls the container. Deactivation, dropping the site
+  and the `OnClose` advise notification are unchanged.
+- Checked: `tools\selftest.cpp` creates fresh instances
+  (`CoCreateInstance(CLSID_GeoBoard, …)`), marks them dirty with `InitNew`
+  and gives them a fake client site. `Close(OLECLOSE_SAVEIFDIRTY)` on a dirty
+  object makes the site hear exactly one `SaveObject`, and the site is gone
+  afterwards; `Close(OLECLOSE_NOSAVE)` on a dirty object hears none; a clean
+  object (`Save(NULL)` clears the flag) hears none for `SAVEIFDIRTY` too; with
+  the site refusing the save, `Close(OLECLOSE_PROMPTSAVE)` returns `E_FAIL`,
+  the object is still in place active and its client site is still there.
+  With the save call disabled the build fails two checks
+  (`351 checks, 2 failed`); with the fix `351 checks, 0 failed` (was 347).
+  `scripts\smoke-test.ps1` re-run in PowerPoint after register: all
+  twenty-one checks `True`. One earlier run of the same build reported 15
+  `True`; repeating the script on the unchanged DLL gave 21, so the smoke's
+  posted input, not this fix, was the variable.
 
 ## Fixed (page tab switch round)
 

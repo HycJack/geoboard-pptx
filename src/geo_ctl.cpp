@@ -680,7 +680,21 @@ class GeoCtl : public IOleObject,
         return S_OK;
     }
     STDMETHODIMP SetHostNames(LPCOLESTR, LPCOLESTR) { return S_OK; }
-    STDMETHODIMP Close(DWORD) {
+    STDMETHODIMP Close(DWORD saveOption) {
+        // dwSaveOption says what happens to the object's changes on the way
+        // from the running to the loaded state (finding 95). SAVEIFDIRTY asks
+        // for a dirty object to be saved: the container is asked through
+        // IOleClientSite::SaveObject before the object leaves the running
+        // state, and a refused save leaves it running and returns the failure
+        // (the container can still decide what to do). PROMPTSAVE means the
+        // same here without a prompt, which is the OLE 2 user model's own
+        // recommendation for in-place objects. NOSAVE drops the changes and
+        // asks nothing. Answering S_OK for every option and just closing lost
+        // an unapplied edit the container had asked to keep.
+        if (saveOption != OLECLOSE_NOSAVE && m_dirty && m_site) {
+            HRESULT hs = m_site->SaveObject();
+            if (FAILED(hs)) return hs;
+        }
         InPlaceDeactivate();
         if (m_site) { m_site->Release(); m_site = NULL; }
         // The container asked the object to close: its advise sinks hear it

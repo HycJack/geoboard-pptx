@@ -427,7 +427,7 @@ public:
 class FakeSite : public IOleClientSite, public IOleInPlaceSite {
 public:
     explicit FakeSite(HWND host) : refs(1), host(host), live(0), uiActive(0),
-                                   uiUndoArg(-1), saves(0), canActivate(0) {}
+                                   uiUndoArg(-1), saves(0), failSave(false), canActivate(0) {}
     STDMETHODIMP QueryInterface(REFIID riid, void **out) {
         if (!out) return E_POINTER;
         *out = NULL;
@@ -443,7 +443,7 @@ public:
     STDMETHODIMP_(ULONG) AddRef() { return ++refs; }
     STDMETHODIMP_(ULONG) Release() { ULONG n = --refs; if (n == 0) delete this; return n; }
     // IOleClientSite
-    STDMETHODIMP SaveObject() { ++saves; return S_OK; }
+    STDMETHODIMP SaveObject() { ++saves; return failSave ? E_FAIL : S_OK; }
     STDMETHODIMP GetMoniker(DWORD, DWORD, IMoniker **m) { if (m) *m = NULL; return E_NOTIMPL; }
     STDMETHODIMP GetContainer(IOleContainer **c) { if (c) *c = NULL; return E_NOINTERFACE; }
     STDMETHODIMP ShowObject() { return S_OK; }
@@ -478,6 +478,7 @@ public:
     int uiActive;      // OnUIActivate minus OnUIDeactivate
     int uiUndoArg;     // the fUndo of the last OnUIDeactivate
     int saves;
+    bool failSave;
     int canActivate;
 };
 
@@ -3480,6 +3481,89 @@ int main(void) {
         if (ipo) ipo->Release();
         if (act) act->Release();
         if (host) DestroyWindow(host);
+    }
+
+    // IOleObject::Close honours its dwSaveOption (finding 95). Asking for the
+    // changes to be saved on close (OLECLOSE_SAVEIFDIRTY, or
+    // OLECLOSE_PROMPTSAVE) must go through IOleClientSite::SaveObject while
+    // the object is still running; the control deactivated and dropped the
+    // site for every option, so a dirty object's edit was lost and the
+    // container was never told there was anything to keep.
+    {
+        HWND hostc = CreateWindowA("STATIC", "csv", WS_OVERLAPPED | WS_VISIBLE, 0, 0, 320, 220,
+                                   NULL, NULL, GetModuleHandleA(NULL), NULL);
+        IStorage *stc = scratch_storage();
+        // A dirty object: InitNew marks it so.
+        FakeSite *cs1 = new FakeSite(hostc);
+        IOleObject *olo1 = NULL;
+        IPersistStorage *ps1 = NULL;
+        HRESULT h1 = hostc && stc &&
+                     SUCCEEDED(CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER,
+                                                IID_IOleObject, (void **)&olo1)) && olo1 &&
+                     SUCCEEDED(olo1->QueryInterface(IID_IPersistStorage, (void **)&ps1)) && ps1 &&
+                     SUCCEEDED(ps1->InitNew(stc)) && SUCCEEDED(olo1->SetClientSite(cs1));
+        HRESULT hc1 = h1 ? olo1->Close(OLECLOSE_SAVEIFDIRTY) : E_FAIL;
+        IOleClientSite *left = (IOleClientSite *)-1;
+        bool dropped1 = olo1 && SUCCEEDED(olo1->GetClientSite(&left)) && left == NULL;
+        check(SUCCEEDED(h1) && SUCCEEDED(hc1) && cs1->saves == 1 && dropped1,
+              "Close(OLECLOSE_SAVEIFDIRTY) asks the client site to save a dirty object before dropping it (finding 95)");
+        if (ps1) ps1->Release();
+        if (olo1) olo1->Release();
+        // A clean object has nothing to save, and NOSAVE saves nothing even
+        // when the object is dirty.
+        FakeSite *cs2 = new FakeSite(hostc);
+        IOleObject *olo2 = NULL;
+        IPersistStorage *ps2 = NULL;
+        HRESULT h2 = hostc && stc &&
+                     SUCCEEDED(CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER,
+                                                IID_IOleObject, (void **)&olo2)) && olo2 &&
+                     SUCCEEDED(olo2->QueryInterface(IID_IPersistStorage, (void **)&ps2)) && ps2 &&
+                     SUCCEEDED(ps2->InitNew(stc)) && SUCCEEDED(olo2->SetClientSite(cs2));
+        HRESULT hc2 = h2 ? olo2->Close(OLECLOSE_NOSAVE) : E_FAIL;
+        check(SUCCEEDED(h2) && SUCCEEDED(hc2) && cs2->saves == 0,
+              "Close(OLECLOSE_NOSAVE) saves nothing even for a dirty object (finding 95)");
+        if (ps2) { ps2->Release(); ps2 = NULL; }
+        if (olo2) olo2->Release();
+        // A clean object has nothing to save: Save(NULL) clears the dirty flag.
+        FakeSite *cs4 = new FakeSite(hostc);
+        IOleObject *olo4 = NULL;
+        IPersistStorage *ps4 = NULL;
+        HRESULT h4 = hostc && stc &&
+                     SUCCEEDED(CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER,
+                                                IID_IOleObject, (void **)&olo4)) && olo4 &&
+                     SUCCEEDED(olo4->QueryInterface(IID_IPersistStorage, (void **)&ps4)) && ps4 &&
+                     SUCCEEDED(ps4->InitNew(stc)) && SUCCEEDED(ps4->Save(NULL, TRUE)) &&
+                     SUCCEEDED(olo4->SetClientSite(cs4));
+        HRESULT hc4 = h4 ? olo4->Close(OLECLOSE_SAVEIFDIRTY) : E_FAIL;
+        check(SUCCEEDED(h4) && SUCCEEDED(hc4) && cs4->saves == 0,
+              "Close(OLECLOSE_SAVEIFDIRTY) asks for no save when the object is not dirty (finding 95)");
+        if (ps4) { ps4->Release(); ps4 = NULL; }
+        if (olo4) olo4->Release();
+        FakeSite *cs3 = new FakeSite(hostc);
+        IOleObject *olo3 = NULL;
+        IPersistStorage *ps3 = NULL;
+        bool ok3 = hostc && stc &&
+                   SUCCEEDED(CoCreateInstance(CLSID_GeoBoard, NULL, CLSCTX_INPROC_SERVER,
+                                              IID_IOleObject, (void **)&olo3)) && olo3 &&
+                   SUCCEEDED(olo3->QueryInterface(IID_IPersistStorage, (void **)&ps3)) && ps3 &&
+                   SUCCEEDED(ps3->InitNew(stc)) && SUCCEEDED(olo3->SetClientSite(cs3)) &&
+                   SUCCEEDED(olo3->DoVerb(OLEIVERB_INPLACEACTIVATE, NULL, cs3, 0, NULL, NULL));
+        cs3->failSave = true;
+        HRESULT hc3 = ok3 ? olo3->Close(OLECLOSE_PROMPTSAVE) : E_FAIL;
+        IOleClientSite *kept = NULL;
+        bool held = olo3 && SUCCEEDED(olo3->GetClientSite(&kept)) &&
+                    kept == static_cast<IOleClientSite *>(cs3);
+        check(ok3 && hc3 == E_FAIL && cs3->saves == 1 && cs3->live == 1 && held,
+              "a refused SaveObject on Close(PROMPTSAVE) leaves the object running and returns the failure (finding 95)");
+        if (ok3) olo3->Close(OLECLOSE_NOSAVE);
+        if (ps3) ps3->Release();
+        if (olo3) { olo3->Release(); olo3 = NULL; }
+        if (cs1) cs1->Release();
+        if (cs2) cs2->Release();
+        if (cs3) cs3->Release();
+        if (cs4) cs4->Release();
+        if (stc) stc->Release();
+        if (hostc) DestroyWindow(hostc);
     }
 
     // IOleObject::Advise: the container registers its advise sink and hears

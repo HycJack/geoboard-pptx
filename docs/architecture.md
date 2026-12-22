@@ -212,9 +212,13 @@ finding 42), `set_coord_value` ("point") and `reset_board`
 The object-level advisory connections (`IOleObject::Advise`, finding 59) are
 a separate table of `IAdviseSink*` + token (up to 8), not the view advice
 (`IViewObject2::SetAdvise`) and not the event connection point. `Save` with a
-storage calls `OnSave` on each sink; `Close` calls `OnClose` and ends the
-connections (as the OLE advise holder does, so a later `Unadvise` answers
-`OLE_E_NOCONNECTION`). `EnumAdvise` hands out an `IEnumSTATDATA` over a
+storage calls `OnSave` on each sink; `Close` honours its `dwSaveOption`
+(finding 95): for `OLECLOSE_SAVEIFDIRTY` and `OLECLOSE_PROMPTSAVE` a dirty
+object calls `IOleClientSite::SaveObject` while it is still running, and a
+refused save returns that failure with the object still running and its site
+still held; `OLECLOSE_NOSAVE` asks nothing and a clean object is never asked.
+`Close` then calls `OnClose` and ends the connections (as the OLE advise
+holder does, so a later `Unadvise` answers `OLE_E_NOCONNECTION`). `EnumAdvise` hands out an `IEnumSTATDATA` over a
 snapshot, or `S_OK` with a NULL enumerator when nothing is connected — the
 Windows `IOleAdviseHolder` answers `E_NOTIMPL` to that call, which is why the
 connections are kept here instead of in the holder.
