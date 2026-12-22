@@ -45,7 +45,11 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   forward to the outer, and `QueryInterface(IID_IUnknown)` returns the inner
   unknown — the object's own controlling unknown. Unknown interface IDs are
   *not* delegated to the outer: an outer that forwards back to the inner
-  bounced forever and overflowed the stack inside OLEAUT32.
+  bounced forever and overflowed the stack inside OLEAUT32. The factory keeps
+  the aggregation rules itself (finding 90): `CreateInstance` clears `*ppv`
+  first, answers `CLASS_E_NOAGGREGATION` for an outer unknown on the property
+  page class (which does not aggregate) and `E_NOINTERFACE` when an aggregated
+  creation asks for any interface but `IID_IUnknown`.
 - The control must implement `IOleControl` (even with empty methods);
   without it `Shapes.AddOLEObject` fails with `E_FAIL`.
 - `GetObject`-style registration keys `TypeLib` and `Version` are **subkeys**

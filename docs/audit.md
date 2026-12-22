@@ -6,8 +6,46 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-89, newest first; feature rounds are titled `Added` and
+the file (findings 20-90, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (aggregation round)
+
+### 90. `IClassFactory::CreateInstance` ignored the COM aggregation rules
+
+The control is created aggregated by Office, and the COM rules for aggregation
+are explicit: an object that does not support aggregation must answer
+`CLASS_E_NOAGGREGATION` when an outer unknown is passed, and when an aggregable
+object is created with an outer, the requested interface must be
+`IID_IUnknown` — the creation must fail with `E_NOINTERFACE` for anything else.
+The factory did neither.
+
+- The property page class (`CLSID_GeoPropPage`) was created through the same
+  factory, which ignored `pUnkOuter` for it: `CreateInstance(outer,
+  IID_IUnknown, ...)` handed back a plain, non-aggregated page object, and the
+  caller then released it through an outer unknown that never knew about it.
+- An aggregable control created with `CreateInstance(outer, IID_IGeoBoard,
+  ...)` answered `S_OK` and handed out an interface of the inner object; the
+  rules say the creation must fail with `E_NOINTERFACE` when the requested
+  interface is not `IID_IUnknown`.
+- A refusal did not clear `*ppvObject`: a caller's always-initialise-your-out-
+  parameters host read a stale pointer as if it were a created object. The
+  contract says `*ppvObject` is set to `NULL` when the object does not support
+  the request.
+- Fix: the factory knows whether the class it makes supports aggregation
+  (`Factory(make, aggregable)`, true for the control, false for the property
+  page). `CreateInstance` sets `*ppv = NULL` first, returns
+  `CLASS_E_NOAGGREGATION` for an outer unknown on the page class and
+  `E_NOINTERFACE` for an outer unknown with any interface but `IID_IUnknown`,
+  before any object is created.
+- Checked: `tools\selftest.cpp` (321 → 324 checks): a `FakeOuter` passed to the
+  control's factory with `IID_IGeoBoard` answers `E_NOINTERFACE` and leaves
+  the out pointer `NULL`; the same outer with `IID_IUnknown` succeeds; the page
+  class with the same outer answers `CLASS_E_NOAGGREGATION`. Against the
+  0.62.0.0 DLL the first and the third fail (`324 checks, 2 failed`: the
+  aggregated creation asked for an interface other than IUnknown was
+  accepted, and the page class accepted an outer unknown). With the fix
+  `324 checks, 0 failed`. Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (gesture round)
 

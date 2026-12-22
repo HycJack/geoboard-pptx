@@ -3114,7 +3114,11 @@ static IUnknown *make_page(IUnknown *) {
 
 class Factory : public IClassFactory {
   public:
-    Factory(MakeObject make) : m_ref(1), m_make(make) { InterlockedIncrement(&g_objects); }
+    // aggregable: whether the class this factory makes supports aggregation
+    // (only the control does, finding 90). A class that does not must refuse
+    // an outer unknown with CLASS_E_NOAGGREGATION.
+    Factory(MakeObject make, bool aggregable)
+        : m_ref(1), m_make(make), m_aggregable(aggregable) { InterlockedIncrement(&g_objects); }
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
         if (!ppv) return E_POINTER;
         *ppv = NULL;
@@ -3140,6 +3144,7 @@ class Factory : public IClassFactory {
   private:
     LONG m_ref;
     MakeObject m_make;
+    bool m_aggregable;
   public:
     STDMETHODIMP CreateInstance(IUnknown *outer, REFIID riid, void **ppv) {
         note("CreateInstance entry");
@@ -3148,6 +3153,23 @@ class Factory : public IClassFactory {
             sprintf(buf, "  outer=%p", (void *)outer);
             note(buf);
             note_iid("  CreateInstance riid", riid);
+        }
+        // The caller's pointer is cleared first: every refusal below (and a
+        // failed QueryInterface) must leave *ppv NULL rather than a value the
+        // caller may mistake for a created object.
+        if (!ppv) return E_POINTER;
+        *ppv = NULL;
+        // Aggregation (finding 90). IClassFactory::CreateInstance: a class
+        // that does not support aggregation answers CLASS_E_NOAGGREGATION for
+        // an outer unknown (the property page class ignored it and handed back
+        // a plain object, which the caller then released through an outer that
+        // never knew it); and for an aggregation the COM rules require the
+        // requested interface to be IID_IUnknown - the outer asks for the
+        // inner's IUnknown and nothing else - so any other request fails with
+        // E_NOINTERFACE instead of handing out an interface of the inner.
+        if (outer) {
+            if (!m_aggregable) return CLASS_E_NOAGGREGATION;
+            if (!IsEqualIID(riid, IID_IUnknown)) return E_NOINTERFACE;
         }
         if (outer) note("  outer present: aggregating");
         IUnknown *obj = m_make ? m_make(outer) : NULL;
@@ -3231,7 +3253,7 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **ppv) {
     if (IsEqualCLSID(clsid, CLSID_GeoBoard)) make = make_control;
     else if (IsEqualCLSID(clsid, CLSID_GeoPropPage)) make = make_page;
     if (!make) return CLASS_E_CLASSNOTAVAILABLE;
-    Factory *f = new Factory(make);
+    Factory *f = new Factory(make, IsEqualCLSID(clsid, CLSID_GeoBoard));
     if (!f) return E_OUTOFMEMORY;
     HRESULT hr = f->QueryInterface(riid, ppv);
     f->Release();                 // drop our own reference; *ppv holds one if it succeeded

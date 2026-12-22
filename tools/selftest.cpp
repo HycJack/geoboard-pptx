@@ -58,6 +58,7 @@
 // The GUIDs of geo_ctl.idl. Kept here so the tool does not need GeoBoard.tlb
 // to be importable at build time.
 DEFINE_GUID(CLSID_GeoBoard, 0xa3f5b2c1, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+DEFINE_GUID(CLSID_GeoPropPage, 0xa3f5b2c5, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(IID_IGeoBoard, 0xa3f5b2c3, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 // The two OLE interfaces the property page check uses (defined here so the
@@ -472,6 +473,23 @@ public:
     int uiUndoArg;     // the fUndo of the last OnUIDeactivate
     int saves;
     int canActivate;
+};
+
+// An outer unknown for the aggregation checks (finding 90): counts the
+// AddRef/Release an aggregated control passes on to it, and never frees
+// itself (it lives on the stack of the check).
+class FakeOuter : public IUnknown {
+  public:
+    FakeOuter() : refs(1) {}
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        if (IsEqualIID(riid, IID_IUnknown)) { *out = static_cast<IUnknown *>(this); AddRef(); return S_OK; }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&refs); }
+    STDMETHODIMP_(ULONG) Release() { return (ULONG)InterlockedDecrement(&refs); }
+    LONG refs;
 };
 
 // The container's object-level advise sink (IOleObject::Advise, finding 59):
@@ -3309,6 +3327,40 @@ int main(void) {
             check(canUnload() == S_OK,
                   "DllCanUnloadNow says yes once the factory and the instance are released");
         }
+    }
+
+    // Aggregation through IClassFactory::CreateInstance (finding 90). The COM
+    // aggregation rules: an object that does not support aggregation answers
+    // CLASS_E_NOAGGREGATION when an outer unknown is passed, and when any
+    // interface other than IID_IUnknown is requested of an aggregable object
+    // the creation must fail with E_NOINTERFACE.
+    {
+        FakeOuter outer;
+        IClassFactory *fac = NULL;
+        HRESULT hf = CoGetClassObject(CLSID_GeoBoard, CLSCTX_INPROC_SERVER, NULL,
+                                      IID_IClassFactory, (void **)&fac);
+        IUnknown *ob = (IUnknown *)-1;
+        HRESULT ha = (SUCCEEDED(hf) && fac)
+                         ? fac->CreateInstance((IUnknown *)&outer, IID_IGeoBoard, (void **)&ob) : E_FAIL;
+        check(SUCCEEDED(hf) && fac && ha == E_NOINTERFACE && ob == NULL,
+              "an aggregated creation that asks for an interface other than IUnknown answers E_NOINTERFACE (finding 90)");
+        ob = NULL;
+        HRESULT hb = (SUCCEEDED(hf) && fac)
+                         ? fac->CreateInstance((IUnknown *)&outer, IID_IUnknown, (void **)&ob) : E_FAIL;
+        check(SUCCEEDED(hb) && ob != NULL,
+              "an aggregated creation that asks for IUnknown of the control succeeds (finding 90)");
+        if (ob) ob->Release();
+        if (fac) fac->Release();
+        IClassFactory *facp = NULL;
+        HRESULT hfp = CoGetClassObject(CLSID_GeoPropPage, CLSCTX_INPROC_SERVER, NULL,
+                                       IID_IClassFactory, (void **)&facp);
+        ob = (IUnknown *)-1;
+        HRESULT hp = (SUCCEEDED(hfp) && facp)
+                         ? facp->CreateInstance((IUnknown *)&outer, IID_IUnknown, (void **)&ob) : E_FAIL;
+        check(SUCCEEDED(hfp) && facp && hp == CLASS_E_NOAGGREGATION && ob == NULL,
+              "the property page class does not aggregate: CreateInstance with an outer unknown answers CLASS_E_NOAGGREGATION (finding 90)");
+        if (ob && ob != (IUnknown *)-1) ob->Release();
+        if (facp) facp->Release();
     }
     CoUninitialize();
 

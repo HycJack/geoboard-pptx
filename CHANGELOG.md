@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.63.0 — 2026-12-22
+
+- `IClassFactory::CreateInstance` ignored the COM aggregation rules
+  (finding 90): the property page class accepted an outer unknown and handed
+  back a plain page object; the control accepted an aggregated creation that
+  asked for an interface other than `IID_IUnknown`; and a refusal left the
+  caller's out pointer untouched. The factory now knows whether its class
+  aggregates and answers `CLASS_E_NOAGGREGATION` / `E_NOINTERFACE` as the
+  contract requires, clearing `*ppv` first.
+- `tools\selftest.cpp` 321 → 324 checks, 0 failed (two fail against the
+  0.62.0.0 DLL). Smoke all twenty-one checks `True`.
+
 ## 0.62.0 — 2026-12-22
 
 - A mouse gesture started while another was running left the first one going
