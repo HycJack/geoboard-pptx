@@ -212,6 +212,13 @@ change that replaces the state from outside the gesture — `pop_undo`,
 first, which clears the drag/pan state and releases the mouse capture
 (findings 62, 64 and 67): the gesture's snapshot is gone with the change, so
 the mouse can no longer go on dragging a point that could not be undone.
+The two gestures are also exclusive of each other (finding 89):
+`WM_MBUTTONDOWN` ends a running drag (`end_drag(true)`) before the pan takes
+the capture, and `WM_LBUTTONDOWN` ends a running pan (`end_pan(true)`) before
+the click selects. Without that, a pan started during a drag took the capture
+and the left button's release never reached the drag, and a left press during
+a pan released the capture and stopped the pan with the middle button still
+down.
 
 ## Registration and the type library
 

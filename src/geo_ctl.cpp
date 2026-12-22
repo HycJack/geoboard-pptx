@@ -1671,15 +1671,9 @@ class GeoCtl : public IOleObject,
         // gone). Both used to stay set across deactivate: the pan probe in
         // docs/audit.md found the view at (-2.12, 0.54) with only moves posted.
         if (m_drag >= 0) end_drag(true);
-        if (m_pan) {
-            // A pan that never moved the view is no change (finding 39):
-            // changed_view() only when the pan really moved it.
-            bool moved = m_panPushed;
-            m_pan = 0;
-            m_panPushed = false;
-            if (GetCapture() == m_hwnd) ReleaseCapture();
-            if (moved) changed_view();
-        }
+        // A pan that never moved the view is no change (finding 39):
+        // changed_view() only when the pan really moved it.
+        if (m_pan) end_pan(true);
         // Remember whether the control held the keyboard so the next window
         // can take it back: PowerPoint does not put the focus back into a
         // reactivated control, so keys (Ctrl+Z, the arrows) would go to the
@@ -2263,6 +2257,16 @@ class GeoCtl : public IOleObject,
             fire_change("drag");
         }
     }
+    // End a middle-button pan. A pan that never moved the view is no change
+    // (finding 39): changed_view() only when the pan really moved it.
+    void end_pan(bool notify) {
+        if (!m_pan) return;
+        bool moved = m_panPushed;
+        m_pan = 0;
+        m_panPushed = false;
+        if (GetCapture() == m_hwnd) ReleaseCapture();
+        if (notify && moved) changed_view();
+    }
 
     void RenderToDC(HDC target, const RECT *rc) {
         if (!target || !rc) return;
@@ -2633,6 +2637,11 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONDOWN: {
+        // A left click while a middle-button pan is running ends the pan
+        // first (finding 89): the selection below takes over the capture and
+        // the pan would otherwise carry on moving the view with no middle
+        // button held.
+        end_pan(true);
         int cw = 560, ch = 360;
         client_size(&cw, &ch);
         View v = make_view(cw, ch, m_view);
@@ -2703,6 +2712,11 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     // Middle-button drag pans the view; the wheel zooms about the cursor.
     case WM_MBUTTONDOWN: {
+        // A middle-button press while a left drag is moving a point ends the
+        // drag there (finding 89): the drag's capture is taken over by the
+        // pan, so the left button's release never reached it and the next
+        // mouse move went on dragging the point with no button held.
+        if (m_drag >= 0) end_drag(true);
         m_pan = 1;
         m_panPushed = false;
         m_panx = (int)(short)LOWORD(lp);
@@ -2711,13 +2725,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MBUTTONUP:
-        if (m_pan) {
-            bool moved = m_panPushed;
-            m_pan = 0;
-            m_panPushed = false;
-            if (GetCapture() == m_hwnd) ReleaseCapture();
-            if (moved) changed_view();   // a middle click without a move is no change
-        }
+        end_pan(true);   // a middle click without a move is no change
         return 0;
     case WM_MOUSEWHEEL: {
         int cw = 560, ch = 360;
@@ -2735,9 +2743,7 @@ LRESULT GeoCtl::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
         end_drag(true);
-        // A pan that never moved the view is no change: no event, no dirty
-        // flag, no save request.
-        if (m_pan) { bool moved = m_panPushed; m_pan = 0; m_panPushed = false; if (moved) changed_view(); }
+        end_pan(true);
         return 0;
     // The arrow keys move the selected point; Tab moves the selection on.
     // Tab is always the control's (it is how a keyboard-only user gets a

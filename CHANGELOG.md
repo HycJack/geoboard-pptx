@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.62.0 — 2026-12-22
+
+- A mouse gesture started while another was running left the first one going
+  (finding 89): a middle-button pan during a left drag took the capture, so
+  the left button's release never reached the drag and the next mouse move
+  dragged the point with no button held; a left press during a
+  middle-button pan ended the pan although the middle button was still down.
+  Each start now ends the other gesture first (the drag keeps the point where
+  it was dragged to, the pan keeps the view where it was panned to), and the
+  pan-ending code is one helper.
+- `tools\selftest.cpp` 319 → 321 checks, 0 failed (both new checks fail
+  against the 0.61.0.0 DLL). Smoke all twenty-one checks `True`.
+
 ## 0.61.0 — 2026-12-22
 
 - `IDispatch::Invoke` ignored named arguments (finding 88): a property read

@@ -3110,6 +3110,68 @@ int main(void) {
                 check(approx(nax, 1e6),
                       "an arrow key at the coordinate bound does not nudge a point past it (finding 76)");
             }
+            // A mouse gesture that starts while another one is running
+            // (finding 89): the middle button pressed during a left drag
+            // panned the view and took the capture, so the release of the
+            // left button never reached the drag; the next mouse move then
+            // went on dragging the point with no button held. And a left
+            // press during a middle-button pan released the capture, so the
+            // pan stopped although the middle button was still down.
+            {
+                // The history is drained first: Undo walks back to the state
+                // the first change replaced, so draining after a Reset would
+                // put the old board and view back.
+                while (board->Undo() == S_OK) {}
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                RECT r8 = { 10, 20, 310, 220 };
+                ipo->SetObjectRects(&r8, &r8);
+                double cw = 300, ch = 200, s;
+                double sx = cw / 11.6, sy = ch / 8.6;
+                s = (sx < sy ? sx : sy) * 0.92;
+                double x0 = -5.8, x1 = 5.8, y0 = -5.0, y1 = 3.6;
+                int ax = (int)((-1.6 - x0) * s + (cw - (x1 - x0) * s) / 2 + 0.5);
+                int ay = (int)((y1 - (-0.9)) * s + (ch - (y1 - y0) * s) / 2 + 0.5);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(ax, ay));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(ax + 40, ay - 20));
+                double dragA = 0;
+                board->get_A_X(&dragA);
+                SendMessageA(wnd2, WM_MBUTTONDOWN, MK_MBUTTON, MAKELPARAM(150, 100));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_MBUTTON, MAKELPARAM(120, 100));
+                double panCx = 0;
+                board->get_ViewCenterX(&panCx);
+                SendMessageA(wnd2, WM_MBUTTONUP, 0, MAKELPARAM(120, 100));
+                double afterPan = 0;
+                board->get_A_X(&afterPan);
+                SendMessageA(wnd2, WM_MOUSEMOVE, 0, MAKELPARAM(ax + 90, ay - 60));
+                double afterMove = 0;
+                board->get_A_X(&afterMove);
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(ax + 90, ay - 60));
+                check(!approx(dragA, -1.6) && !approx(panCx, 0.0) &&
+                      approx(afterPan, dragA) && approx(afterMove, dragA),
+                      "a middle-button pan during a drag ends the drag: no mouse move after the buttons are up moves the point (finding 89)");
+                while (board->Undo() == S_OK) {}
+                board->Reset();
+                board->ResetView();
+                board->put_Snap(0.0);
+                ipo->SetObjectRects(&r8, &r8);
+                SendMessageA(wnd2, WM_MBUTTONDOWN, MK_MBUTTON, MAKELPARAM(250, 100));
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_MBUTTON, MAKELPARAM(200, 100));
+                double panCx2 = 0;
+                board->get_ViewCenterX(&panCx2);
+                SendMessageA(wnd2, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(3, 3));
+                double cxAfterLeft = 0;
+                board->get_ViewCenterX(&cxAfterLeft);
+                SendMessageA(wnd2, WM_MOUSEMOVE, MK_MBUTTON, MAKELPARAM(100, 100));
+                double cxAfterMove = 0;
+                board->get_ViewCenterX(&cxAfterMove);
+                SendMessageA(wnd2, WM_LBUTTONUP, 0, MAKELPARAM(100, 100));
+                SendMessageA(wnd2, WM_MBUTTONUP, 0, MAKELPARAM(100, 100));
+                check(!approx(panCx2, 0.0) && approx(cxAfterLeft, panCx2) &&
+                      approx(cxAfterMove, panCx2),
+                      "a left press during a middle-button pan ends the pan: the middle drag no longer moves the view (finding 89)");
+            }
             board->Reset();
             board->ResetView();
             { RECT r3 = { 10, 20, 310, 220 }; ipo->SetObjectRects(&r3, &r3); }

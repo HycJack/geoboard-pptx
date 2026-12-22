@@ -6,8 +6,44 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-88, newest first; feature rounds are titled `Added` and
+the file (findings 20-89, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (gesture round)
+
+### 89. A mouse gesture started during another one left the first one running
+
+The control has two mouse gestures: a left-button drag that moves a point
+(`m_drag`) and a middle-button pan that moves the view (`m_pan`). Neither start
+looked at the other, so pressing one button while the other gesture was running
+mixed the two.
+
+- A middle-button press during a left drag started the pan and took the mouse
+  capture; the pan ended when the middle button came up, and the drag was only
+  cleared as a side effect of the capture loss. Worse, the pan that replaced
+  the drag's state ran with the drag's snapshot: moving the middle button
+  moved the view, and the left button's release never reached the drag (its
+  capture was gone).
+- A left-button press during a middle-button pan ended the pan (the release of
+  the capture on the click) although the middle button was still down: the
+  middle drag no longer moved the view.
+- Fix: a gesture ends when the other one starts. `WM_MBUTTONDOWN` ends a
+  running drag with `end_drag(true)` (the point keeps where it was dragged to,
+  and `Change("drag")` fires if it moved) before the pan takes the capture;
+  `WM_LBUTTONDOWN` ends a running pan with the new helper `end_pan(true)` (the
+  view keeps where it was panned to, one `Change("view")` if it moved) before
+  the click selects. `end_pan` replaces the three copies of the pan-ending
+  code (`WM_MBUTTONUP`, `WM_CAPTURECHANGED`/`WM_CANCELMODE`, and
+  `InPlaceDeactivate`), which kept finding 39's rule that a pan that never
+  moved the view is no change.
+- Checked: `tools\selftest.cpp` (319 → 321 checks) drags A with the left
+  button, presses the middle button and pans, lets both buttons up, then sends
+  a plain mouse move: the point must not move again. The second check starts a
+  middle-button pan, presses the left button, and moves with the middle button:
+  the view must not move. Against the 0.61.0.0 DLL both fail (`321 checks, 2
+  failed`: the plain move after the pan dragged A to the cursor, and the middle
+  move panning again moved `ViewCenterX` from 2.34 to 7.01). With the fix
+  `321 checks, 0 failed`. Smoke re-run: twenty-one checks `True`.
 
 ## Fixed (named arguments round)
 
