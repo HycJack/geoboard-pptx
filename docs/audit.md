@@ -6,8 +6,32 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-92, newest first; feature rounds are titled `Added` and
+the file (findings 20-93, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (page reload round)
+
+### 93. SetObjects dropped a dirty page's edits without telling the page site the page was clean again
+
+`GeoPropPage::SetObjects` clears `m_dirty` and reloads the fields from the
+objects, which replaces whatever the user had typed. A frame that had heard
+`PROPPAGESTATUS_DIRTY` on the edit heard nothing when the edit was discarded:
+it went on showing the page as having unsaved changes, and the next OK in the
+sheet would act on that stale state. Finding 92 had fixed the same silence
+after `Apply`; this is the other place the page clears its own dirty flag.
+
+- Fix: `SetObjects` remembers whether the page was dirty, clears the flag and
+  loads the fields, then reports `PROPPAGESTATUS_CLEAN` to the page site when
+  the page had been dirty. A page that was already clean (the ordinary load
+  after `Activate`) tells the site nothing, so no needless status change is
+  sent.
+- Checked: in the same `FakePageSite` block of `tools\selftest.cpp`, after the
+  finding-92 sequence: an edit makes the site hear `DIRTY` (call 3), then
+  `SetObjects(1, objs)` makes it hear `CLEAN` (call 4), with the field loaded
+  back from the control (`0.75`) and `IsPageDirty() == S_FALSE`. Without the
+  status call the build fails only this check (`345 checks, 1 failed`); with
+  the fix `345 checks, 0 failed` (was 344). `scripts\smoke-test.ps1` re-run
+  in PowerPoint: all twenty-one checks `True`.
 
 ## Fixed (page status round)
 

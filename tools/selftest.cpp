@@ -1029,6 +1029,19 @@ int main(void) {
                     check(SUCCEEDED(hr) && approx(axSite, 0.75) && site->statusCalls == 2 &&
                           site->lastFlags == PROPPAGESTATUS_CLEAN && page->IsPageDirty() == S_FALSE,
                           "Apply tells the page site the page is clean again (finding 92)");
+                    // Finding 93: SetObjects loads the fields again and
+                    // replaces the dirty page's edit; the site that heard the
+                    // edit was DIRTY heard nothing when the edit was dropped.
+                    SetDlgItemTextA(dlg, IDC_PROP_AX, "1.25");
+                    page->SetObjects(1, objs);
+                    double axReload = 0;
+                    board->get_A_X(&axReload);
+                    char reloaded[64] = "";
+                    GetDlgItemTextA(dlg, IDC_PROP_AX, reloaded, sizeof reloaded);
+                    check(site->statusCalls == 4 && site->lastFlags == PROPPAGESTATUS_CLEAN &&
+                          approx(axReload, 0.75) && page->IsPageDirty() == S_FALSE &&
+                          reloaded[0] != 0 && approx(atof(reloaded), 0.75),
+                          "SetObjects reloads the fields and tells the page site the page is clean again (finding 93)");
                     page->SetPageSite(NULL);
                     site->Release();
                 }

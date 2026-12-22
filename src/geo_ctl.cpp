@@ -2968,8 +2968,14 @@ class GeoPropPage : public IPropertyPage {
             }
             m_nObjects = n;
         }
+        // A reload replaces whatever the user had typed: the page shows the
+        // objects' values again. A frame that heard PROPPAGESTATUS_DIRTY is
+        // told the page is clean (finding 93); a page that was already clean
+        // tells nothing.
+        bool was_dirty = m_dirty;
         m_dirty = false;
         load_fields();
+        if (was_dirty && m_site) m_site->OnStatusChange(PROPPAGESTATUS_CLEAN);
         return S_OK;
     }
     STDMETHODIMP Show(UINT cmd) {

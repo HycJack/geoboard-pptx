@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.68.0 — 2026-12-22
+
+- `GeoPropPage::SetObjects` cleared the page's dirty flag and reloaded the
+  fields from the objects without telling the page site (finding 93): a frame
+  that had heard `PROPPAGESTATUS_DIRTY` never heard that the edit was
+  dropped. It now reports `PROPPAGESTATUS_CLEAN` when the page had been
+  dirty; a page that was already clean tells the site nothing.
+- `tools\selftest.cpp` 344 → 345 checks: after an edit (`DIRTY`),
+  `SetObjects` reports `CLEAN` to the fake page site and loads the field
+  back from the control. Without the call the build fails only this check
+  (`345 checks, 1 failed`).
+- 345 checks, 0 failed. Smoke all twenty-one checks `True`.
+
 ## 0.67.0 — 2026-12-22
 
 - `GeoPropPage::Apply` told the page site `OnStatusChange(0)` after applying
