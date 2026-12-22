@@ -3048,7 +3048,10 @@ class GeoPropPage : public IPropertyPage {
         if (!ok) return E_FAIL;
         m_dirty = false;
         load_fields();
-        if (m_site) m_site->OnStatusChange(0);
+        // The page is clean again: the frame is told with
+        // PROPPAGESTATUS_CLEAN, not 0. A flag of 0 is a no-op to the site and
+        // leaves the frame believing the page is still dirty (finding 92).
+        if (m_site) m_site->OnStatusChange(PROPPAGESTATUS_CLEAN);
         return S_OK;
     }
     STDMETHODIMP Help(LPCOLESTR) { return E_NOTIMPL; }

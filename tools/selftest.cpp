@@ -66,6 +66,7 @@ DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0
 // tool does not have to link uuid.lib; the values are the standard ones).
 DEFINE_GUID(IID_ISpecifyPropertyPages, 0xb196b28b, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07);
 DEFINE_GUID(IID_IPropertyPage, 0xb196b28d, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07);
+DEFINE_GUID(IID_IPropertyPageSite, 0xb196b28c, 0xbab4, 0x101a, 0xb6, 0x9c, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07);
 // The page dialog's field IDs, from src\geo_prop.h.
 #define IDC_PROP_AX 1001
 #define IDC_PROP_AY 1002
@@ -529,6 +530,49 @@ class FakeAdviseSink : public IAdviseSink {
     int views;
 };
 
+// The frame's side of a property sheet (IPropertyPageSite, 0.67.0): the page
+// reports its state through OnStatusChange. It counts the calls and keeps the
+// flags of the last one so the selftest can see what the page said.
+class FakePageSite : public IPropertyPageSite {
+  public:
+    FakePageSite() : refs(1), statusCalls(0), lastFlags(0) {}
+    STDMETHODIMP QueryInterface(REFIID riid, void **out) {
+        if (!out) return E_POINTER;
+        *out = NULL;
+        if (riid == IID_IUnknown || riid == IID_IPropertyPageSite) {
+            *out = static_cast<IPropertyPageSite *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&refs); }
+    STDMETHODIMP_(ULONG) Release() {
+        LONG n = InterlockedDecrement(&refs);
+        if (n == 0) delete this;
+        return n > 0 ? (ULONG)n : 0;
+    }
+    STDMETHODIMP OnStatusChange(DWORD flags) {
+        ++statusCalls;
+        lastFlags = flags;
+        return S_OK;
+    }
+    STDMETHODIMP GetLocaleID(LCID *id) {
+        if (!id) return E_POINTER;
+        *id = LOCALE_USER_DEFAULT;
+        return S_OK;
+    }
+    STDMETHODIMP GetPageContainer(IUnknown **unk) {
+        if (!unk) return E_POINTER;
+        *unk = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP TranslateAccelerator(MSG *) { return S_FALSE; }
+    LONG refs;
+    int statusCalls;
+    DWORD lastFlags;
+};
+
 int main(void) {
     HRESULT hr = CoInitialize(NULL);
     if (FAILED(hr)) { printf("CoInitialize failed 0x%08lX\n", (unsigned long)hr); return 2; }
@@ -964,6 +1008,30 @@ int main(void) {
                 board->get_Zoom(&z2);
                 check(SUCCEEDED(hr) && approx(z2, 2.0) && page->IsPageDirty() == S_FALSE,
                       "Apply with valid fields writes them and clears the dirty flag");
+                // Finding 92: the page tells the frame through the page site
+                // what state it is in. An edit reported PROPPAGESTATUS_DIRTY,
+                // but a successful Apply reported 0 - no flag at all - so the
+                // frame never heard that the page was clean again. The page
+                // site is a fake here, counting the calls and keeping the
+                // flags of the last one.
+                {
+                    FakePageSite *site = new FakePageSite();
+                    page->SetPageSite(site);
+                    page->SetObjects(1, objs);   // reloads the fields
+                    check(site->statusCalls == 0,
+                          "loading the page's fields tells the page site nothing (finding 92)");
+                    SetDlgItemTextA(dlg, IDC_PROP_AX, "0.75");
+                    check(site->statusCalls == 1 && site->lastFlags == PROPPAGESTATUS_DIRTY,
+                          "editing a field tells the page site the page is dirty (finding 92)");
+                    hr = page->Apply();
+                    double axSite = 0;
+                    board->get_A_X(&axSite);
+                    check(SUCCEEDED(hr) && approx(axSite, 0.75) && site->statusCalls == 2 &&
+                          site->lastFlags == PROPPAGESTATUS_CLEAN && page->IsPageDirty() == S_FALSE,
+                          "Apply tells the page site the page is clean again (finding 92)");
+                    page->SetPageSite(NULL);
+                    site->Release();
+                }
                 // Finding 68: the dialog shows the control's values rounded
                 // ("%.6g"), so an Apply that writes every field back would
                 // round a value the user never edited. Only an edited field

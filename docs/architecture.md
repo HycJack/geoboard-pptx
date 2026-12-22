@@ -131,8 +131,10 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
   control. The page is an `IPropertyPage` around a dialog template
   (`src/geo_ctl.rc` `IDD_GEOPROP`, IDs in `src/geo_prop.h`): it reads the
   control's values through `IGeoBoard` on `Activate`, marks itself dirty
-  through the page site on an edit, validates every field before writing, and
-  writes the changed ones one property put each on `Apply` (finding 65).
+  through the page site on an edit (`PROPPAGESTATUS_DIRTY`) and reports
+  `PROPPAGESTATUS_CLEAN` after a successful `Apply` (finding 92), validates
+  every field before writing, and writes the changed ones one property put
+  each on `Apply` (finding 65).
   `Apply` writes every object `SetObjects` was given, not only the first
   (finding 83): the page shows the first object's values and validates the
   fields once, then puts each changed value into every target that answers

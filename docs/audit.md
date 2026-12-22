@@ -6,8 +6,35 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-91, newest first; feature rounds are titled `Added` and
+the file (findings 20-92, newest first; feature rounds are titled `Added` and
 carry no finding number).
+
+## Fixed (page status round)
+
+### 92. A successful Apply told the page site the page was clean with a flag of zero, which says nothing
+
+`GeoPropPage::Apply` cleared its own `m_dirty` and then called
+`m_site->OnStatusChange(0)`. `IPropertyPageSite::OnStatusChange` takes a
+`PROPPAGESTATUS` bitmask: `PROPPAGESTATUS_DIRTY` (0x1) while the page has
+unsaved edits, `PROPPAGESTATUS_VALIDATE` (0x2), `PROPPAGESTATUS_CLEAN` (0x4)
+once the edits have been applied. `mark_dirty()` passed `DIRTY`, so a frame
+heard that the page became dirty; after `Apply` it heard zero — no flag at all
+— and a frame that follows the status instead of calling `IsPageDirty` kept
+the page marked as having unsaved changes. `tools\selftest.cpp` had no page
+site at all, so nothing tested what the page reports.
+
+- Fix: `Apply` reports `PROPPAGESTATUS_CLEAN` (0x4) after a successful apply.
+  A refused apply still reports nothing and the page stays dirty.
+- Checked: a fake page site (`FakePageSite`, implementing
+  `IPropertyPageSite`) in `tools\selftest.cpp` counts the `OnStatusChange`
+  calls and keeps the flags of the last one: loading the fields through
+  `SetObjects` tells the site nothing (0 calls), editing a field tells it
+  `PROPPAGESTATUS_DIRTY` (1 call), and a successful `Apply` tells it
+  `PROPPAGESTATUS_CLEAN` (2 calls), with the value written into the control
+  (0.75) and `IsPageDirty() == S_FALSE`. With `OnStatusChange(0)` put back the
+  build fails only the clean check (`344 checks, 1 failed`); with the fix
+  `344 checks, 0 failed` (was 341). `scripts\smoke-test.ps1` re-run in
+  PowerPoint: all twenty-one checks `True`.
 
 ## Added (type library round)
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.67.0 — 2026-12-22
+
+- `GeoPropPage::Apply` told the page site `OnStatusChange(0)` after applying
+  the fields (finding 92): a zero flag says nothing, so a frame following the
+  page status never heard that the page was clean again. It now reports
+  `PROPPAGESTATUS_CLEAN` (0x4); a refused `Apply` still reports nothing and the
+  page stays dirty.
+- `tools\selftest.cpp` 341 → 344 checks: a fake `IPropertyPageSite` counts the
+  `OnStatusChange` calls and keeps their flags — nothing while the page loads
+  its fields, `PROPPAGESTATUS_DIRTY` on an edit, `PROPPAGESTATUS_CLEAN` after
+  a successful `Apply`. With the old `OnStatusChange(0)` the build fails the
+  clean check (`344 checks, 1 failed`).
+- 344 checks, 0 failed. Smoke all twenty-one checks `True`.
+
 ## 0.66.0 — 2026-12-22
 
 - `tools\selftest.cpp` 335 → 341 checks: the registered type library is read
