@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.66.0 — 2026-12-22
+
+- `tools\selftest.cpp` 335 → 341 checks: the registered type library is read
+  back through `LoadRegTypeLib` and `IGeoBoard`'s 47 functions (7 inherited,
+  40 of the control's own) are compared name by name and DISPID by DISPID with
+  the documented list, so a member put in the wrong place in the IDL no longer
+  goes unnoticed; every `put` must be one of the twelve writable properties;
+  and every readable value is compared between the interface pointer and
+  `IDispatch::Invoke` at the DISPID the library gives that name.
+- 341 checks, 0 failed. Smoke all twenty-one checks `True`.
+
 ## 0.65.0 — 2026-12-22
 
 - `IOleInPlaceObject::SetObjectRects` showed the whole control window when the

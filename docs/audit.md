@@ -9,6 +9,31 @@ the scripting round, then each later round added its own block at the top of
 the file (findings 20-91, newest first; feature rounds are titled `Added` and
 carry no finding number).
 
+## Added (type library round)
+
+The control's surface is written down three times: in `geo_ctl.idl`, as the
+class's pure virtuals in `geo_ctl.cpp`, and as the struct `tools\selftest.cpp`
+calls through. Nothing checked that the registered type library agrees with
+either, so a member inserted in the wrong place — which still compiles — would
+call the neighbouring function from a script and no test would notice.
+
+- New check in `tools\selftest.cpp` (335 → 341 checks): the registered type
+  library is loaded with `LoadRegTypeLib` (the lookup a host performs, not the
+  DLL's own file), and `IGeoBoard`'s 47 functions are walked with
+  `GetFuncDesc`/`GetNames`: the 7 `IUnknown`/`IDispatch` methods first, then
+  the control's own 40 in vtable order, comparing each name and DISPID with
+  the list the documentation names. Every `put` must belong to a writable
+  property (the eight point coordinates, the view centre, the zoom, the grid
+  step), and there must be twelve of them — a put of a read-only member or a
+  missing get/put pair is a wrong row.
+- Also checked: with the four free points, the view and the grid set to
+  distinct values, every one of the 17 readable numeric properties read
+  through the interface pointer equals the same property read through
+  `IDispatch::Invoke` at the DISPID `GetIDsOfNames` gave, so a member swapped
+  for its neighbour in the IDL can not pass.
+- `tools\selftest.cpp` 341 checks, 0 failed. Smoke all twenty-one checks
+  `True`.
+
 ## Fixed (clip rect round)
 
 ### 91. `SetObjectRects` showed the whole control when the clip rect missed it

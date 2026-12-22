@@ -3,7 +3,10 @@
 The control exposes one dual (vtable + `IDispatch`) interface, `IGeoBoard`,
 and one event source, `IGeoBoardEvents`. Both are described in
 `src/geo_ctl.idl`; the type library carries them under the LIBID
-`{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}`.
+`{A3F5B2C2-7D4E-4A9B-9C2D-6E1F0B3A5C7D}`. `tools\selftest.cpp` reads that
+registered library back and checks that `IGeoBoard` names these members in
+this order with these DISPIDs, so the table below and the library cannot
+drift apart (0.66.0).
 
 ## Properties
 
@@ -258,7 +261,7 @@ middle-button pan during a left drag ends the drag, and a left press during a
 middle-button pan ends the pan. `IClassFactory::CreateInstance` is checked for the aggregation rules (finding 90): an outer unknown with an interface other than `IID_IUnknown` answers `E_NOINTERFACE`, an outer unknown with `IID_IUnknown` creates the control, and the property page class answers `CLASS_E_NOAGGREGATION`. A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), SetObjects refuses an object that is not a GeoBoard (finding 73), and IDispatch refuses calls with the wrong argument count (finding 74), refuses a riid other than IID_NULL with DISP_E_UNKNOWNINTERFACE (finding 84), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68), SetObjects takes several objects and Apply writes an edited field into all of them (finding 83), and the two read-only labels show the radius and E (or `none` when the line misses the circle) as the control has them (0.53.0). A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (335 checks) and exits non-zero if any failed. It
+prints one line per check (341 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 

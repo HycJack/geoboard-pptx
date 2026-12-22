@@ -58,6 +58,7 @@
 // The GUIDs of geo_ctl.idl. Kept here so the tool does not need GeoBoard.tlb
 // to be importable at build time.
 DEFINE_GUID(CLSID_GeoBoard, 0xa3f5b2c1, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
+DEFINE_GUID(LIBID_GeoBoardLib, 0xa3f5b2c2, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(CLSID_GeoPropPage, 0xa3f5b2c5, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(IID_IGeoBoard, 0xa3f5b2c3, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
 DEFINE_GUID(IID_IGeoBoardEvents, 0xa3f5b2c4, 0x7d4e, 0x4a9b, 0x9c, 0x2d, 0x6e, 0x1f, 0x0b, 0x3a, 0x5c, 0x7d);
@@ -3435,6 +3436,156 @@ int main(void) {
         }
         sink1->Release();
         sink2->Release();
+    }
+    // The registered type library and the implementation (0.66.0). The dual
+    // interface's vtable order is written down twice — in geo_ctl.idl and as
+    // the class's pure virtuals — and a third time as the struct above that
+    // the tests call through. A member added in the wrong place compiles and
+    // then calls the wrong function at run time. This walks the IGeoBoard
+    // functions of the type library in vtable order, compares each name and
+    // DISPID with the list below, and then reads every value twice — once
+    // through the interface pointer, once through IDispatch at the DISPID the
+    // registered library contributes — expecting the same number each time.
+    {
+        ITypeLib *lib = NULL;
+        ITypeInfo *ti = NULL;
+        HRESULT hl = LoadRegTypeLib(LIBID_GeoBoardLib, 1, 0, LOCALE_USER_DEFAULT, &lib);
+        if (SUCCEEDED(hl) && lib) lib->GetTypeInfoOfGuid(IID_IGeoBoard, &ti);
+        check(ti != NULL, "the registered type library describes IGeoBoard");
+        if (ti) {
+            static const wchar_t *const wantName[40] = {
+                L"A_X", L"A_X", L"A_Y", L"A_Y", L"B_X", L"B_X", L"B_Y", L"B_Y",
+                L"C_X", L"C_X", L"C_Y", L"C_Y", L"D_X", L"D_X", L"D_Y", L"D_Y",
+                L"E_X", L"E_Y", L"Radius", L"Reset",
+                L"ViewCenterX", L"ViewCenterX", L"ViewCenterY", L"ViewCenterY",
+                L"Zoom", L"Zoom", L"ResetView", L"Snap", L"Snap", L"CanUndo",
+                L"Undo", L"FitView", L"SetPoint", L"HasIntersection", L"CanRedo",
+                L"Redo", L"SetView", L"F_X", L"F_Y", L"HasSecondIntersection" };
+            static const int wantId[40] = {
+                1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 10, 11, 100,
+                12, 12, 13, 13, 14, 14, 101, 15, 15, 16, 102, 103, 104, 17, 18,
+                105, 106, 19, 20, 21 };
+            // The three IUnknown and four IDispatch methods come first in a
+            // dual interface's type information; the control's own 40 follow.
+            static const wchar_t *const baseName[7] = {
+                L"QueryInterface", L"AddRef", L"Release", L"GetTypeInfoCount",
+                L"GetTypeInfo", L"GetIDsOfNames", L"Invoke" };
+            TYPEATTR *ta = NULL;
+            HRESULT ha = ti->GetTypeAttr(&ta);
+            check(SUCCEEDED(ha) && ta && ta->cFuncs == 47,
+                  "the type library declares the 40 functions of IGeoBoard after the 7 inherited ones (0.66.0)");
+            int badNameAt = -1, badIdAt = -1, badSplitAt = -1, nPuts = 0;
+            if (SUCCEEDED(ha) && ta && ta->cFuncs == 47) {
+                for (int i = 0; i < 47; i++) {
+                    FUNCDESC *fd = NULL;
+                    if (FAILED(ti->GetFuncDesc(i, &fd)) || !fd) {
+                        badNameAt = i;
+                        break;
+                    }
+                    BSTR nm = NULL;
+                    UINT gotNames = 0;
+                    bool named = SUCCEEDED(ti->GetNames(fd->memid, &nm, 1, &gotNames)) &&
+                                 gotNames == 1 && nm != NULL;
+                    const wchar_t *want = i < 7 ? baseName[i] : wantName[i - 7];
+                    if (badNameAt < 0 && (!named || wcscmp(nm, want) != 0)) badNameAt = i;
+                    if (i >= 7 && badIdAt < 0 && (int)fd->memid != wantId[i - 7]) badIdAt = i;
+                    // A writable property is declared twice, a get and a put
+                    // with the same DISPID; a read-only one and a method are
+                    // declared once. The writable DISPIDs are the eight point
+                    // coordinates, the view centre, the zoom and the grid
+                    // step (1-8, 12-15). A put anywhere else is a wrong row.
+                    if (i >= 7 && badSplitAt < 0) {
+                        bool writable = ((int)fd->memid >= 1 && (int)fd->memid <= 8) ||
+                                        ((int)fd->memid >= 12 && (int)fd->memid <= 15);
+                        bool isPut = fd->invkind == INVOKE_PROPERTYPUT ||
+                                     fd->invkind == INVOKE_PROPERTYPUTREF;
+                        if (isPut) { nPuts++; if (!writable) badSplitAt = i; }
+                    }
+                    if (nm) SysFreeString(nm);
+                    ti->ReleaseFuncDesc(fd);
+                }
+            }
+            if (ta) ti->ReleaseTypeAttr(ta);
+            char msg[200];
+            sprintf(msg,
+                    "every IGeoBoard function in the type library is the expected member, in vtable order (0.66.0): first mismatch at %d",
+                    badNameAt);
+            check(badNameAt < 0, msg);
+            sprintf(msg,
+                    "every IGeoBoard function carries the DISPID the documentation names (0.66.0): first mismatch at %d",
+                    badIdAt);
+            check(badIdAt < 0, msg);
+            // Every put in the library names a property the control accepts a
+            // write to, and there are twelve of them — the eight point
+            // coordinates and the four view/grid settings.
+            sprintf(msg,
+                    "a put in the type library exists only for a writable property, and there are twelve (%d) (0.66.0): first wrong row at %d",
+                    nPuts, badSplitAt);
+            check(badSplitAt < 0 && nPuts == 12, msg);
+
+            // Read every value twice: through the interface and through
+            // IDispatch at the DISPID the library gives that name. All the
+            // numbers are set apart first, so a member swapped with another
+            // can not go unnoticed.
+            board->SetPoint(0, -1.11, -1.22);
+            board->SetPoint(1, 2.33, 2.44);
+            board->SetPoint(2, 3.55, -3.66);
+            board->SetPoint(3, -4.77, 4.88);
+            board->put_Zoom(1.9);
+            board->put_ViewCenterX(0.11);
+            board->put_ViewCenterY(0.22);
+            board->put_Snap(0.45);
+            double d_AX = 0, d_AY = 0, d_BX = 0, d_BY = 0, d_CX = 0, d_CY = 0, d_DX = 0, d_DY = 0;
+            double d_EX = 0, d_EY = 0, d_FX = 0, d_FY = 0, d_R = 0, d_VCX = 0, d_VCY = 0;
+            double d_Z = 0, d_S = 0;
+            board->get_A_X(&d_AX); board->get_A_Y(&d_AY);
+            board->get_B_X(&d_BX); board->get_B_Y(&d_BY);
+            board->get_C_X(&d_CX); board->get_C_Y(&d_CY);
+            board->get_D_X(&d_DX); board->get_D_Y(&d_DY);
+            board->get_E_X(&d_EX); board->get_E_Y(&d_EY);
+            board->get_F_X(&d_FX); board->get_F_Y(&d_FY);
+            board->get_Radius(&d_R);
+            board->get_ViewCenterX(&d_VCX); board->get_ViewCenterY(&d_VCY);
+            board->get_Zoom(&d_Z); board->get_Snap(&d_S);
+            static const struct { const wchar_t *name; double value; } pairs[17] = {
+                { L"A_X", d_AX }, { L"A_Y", d_AY }, { L"B_X", d_BX }, { L"B_Y", d_BY },
+                { L"C_X", d_CX }, { L"C_Y", d_CY }, { L"D_X", d_DX }, { L"D_Y", d_DY },
+                { L"E_X", d_EX }, { L"E_Y", d_EY }, { L"F_X", d_FX }, { L"F_Y", d_FY },
+                { L"Radius", d_R }, { L"ViewCenterX", d_VCX }, { L"ViewCenterY", d_VCY },
+                { L"Zoom", d_Z }, { L"Snap", d_S } };
+            int sw = -1;
+            IDispatch *dsp = NULL;
+            bool haveDisp = SUCCEEDED(board->QueryInterface(IID_IDispatch, (void **)&dsp)) && dsp != NULL;
+            if (haveDisp) {
+                for (int i = 0; i < 17; i++) {
+                    BSTR b = SysAllocString(pairs[i].name);
+                    DISPID id = -1;
+                    HRESULT hg = dsp->GetIDsOfNames(IID_NULL, &b, 1, LOCALE_USER_DEFAULT, &id);
+                    SysFreeString(b);
+                    if (FAILED(hg)) { sw = i; break; }
+                    DISPPARAMS dp = { NULL, NULL, 0, 0 };
+                    VARIANT out;
+                    VariantInit(&out);
+                    HRESULT hv = dsp->Invoke(id, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_PROPERTYGET,
+                                             &dp, &out, NULL, NULL);
+                    bool same = SUCCEEDED(hv) && out.vt == VT_R8 &&
+                                (out.dblVal == pairs[i].value ||
+                                 (out.dblVal != out.dblVal && pairs[i].value != pairs[i].value));
+                    VariantClear(&out);
+                    if (!same) { sw = i; break; }
+                }
+                dsp->Release();
+            }
+            sprintf(msg,
+                    "a value read through IDispatch at the library's DISPID is the value the interface reads (0.66.0): first mismatch at %d",
+                    sw);
+            check(haveDisp && sw < 0, msg);
+            board->Reset();
+            board->ResetView();
+            board->put_Snap(0.0);
+        }
+        if (ti) ti->Release();
+        if (lib) lib->Release();
     }
     board->Release();
 
