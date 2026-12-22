@@ -6,10 +6,46 @@ and how it was checked.
 
 The findings are in the order they were written: 1-19 were the first pass and
 the scripting round, then each later round added its own block at the top of
-the file (findings 20-95, newest first; feature rounds are titled `Added` and
+the file (findings 20-96, newest first; feature rounds are titled `Added` and
 carry no finding number).
 
-## Fixed (close option round)
+## Fixed (HIMETRIC bounds round)
+
+### 96. IViewObject::Draw took lprcBounds as device pixels instead of HIMETRIC units
+
+`IViewObject::Draw` receives `lprcBounds` in **HIMETRIC** units (0.01 mm) —
+the same units `IOleObject::SetExtent` and `IViewObject2::GetExtent` exchange.
+The control passed the rectangle straight to `RenderToDC` as device pixels.
+A container that asked for the control at its own reported extent (the
+default is 14816 × 9525 HIMETRIC, about 560 × 360 pixels at 96 dpi) was given
+a 14816 × 9525 pixel picture, of which the DC showed only the top-left
+corner; a container asking for a small HIMETRIC rectangle (800 × 600, about
+30 × 22 pixels) got the whole picture squeezed into that corner and the rest
+of its DC painted over. The picture was the right size only when the
+rectangle happened to be given in pixels, which is not the contract.
+
+- Fix: `Draw` converts the rectangle's position and size from HIMETRIC to
+  pixels with the DC's DPI (`GetDeviceCaps(LOGPIXELSX/Y)`, 96 dpi when a DC
+  reports nothing) before calling `RenderToDC`, with 64-bit intermediate math
+  so a `LONG_MAX` rectangle cannot overflow. The size is capped at
+  `kMaxPixels` a side (the limit `pixel_size` already applies) and the
+  position is held to the same range, so the integer rectangle cannot
+  overflow either; a rectangle of zero size draws nothing and answers `S_OK`.
+  The `DV_E_LINDEX`, `DV_E_DVASPECT` and `E_POINTER` refusals are unchanged
+  and still happen before any conversion.
+- Checked: `tools\selftest.cpp` gains `himetric_bounds` (the pixel request
+  written in HIMETRIC) and `drawn_outside_bounds` (draws, then counts
+  non-white pixels inside and outside the rectangle's pixel size). A
+  400 × 300 DIB drawn with 800 × 600 HIMETRIC has pixels inside that ~30 ×
+  22 area and none outside; drawing at the size `GetExtent` reports
+  (14816 × 9525) fills the 560 × 360 DIB and leaves nothing outside. The
+  Draw checks that already existed now ask in HIMETRIC as well: the four
+  Draw-using checks (grid at the default view, grid at zoom 0.25, the
+  client-DC paint with a far-away point, `lindex -1`) all failed against the
+  old DLL (`353 checks, 6 failed`) and pass with the conversion
+  (`353 checks, 0 failed`, was 351). `scripts\smoke-test.ps1` re-run in
+  PowerPoint after register: all twenty-one checks `True`.
+
 
 ### 95. Close ignored its dwSaveOption: a dirty object was closed without ever asking the container to save it
 

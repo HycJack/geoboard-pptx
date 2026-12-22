@@ -1860,7 +1860,30 @@ class GeoCtl : public IOleObject,
         // told the container it had drawn the part it asked for (finding 79,
         // the Draw counterpart of the GetData lindex check of finding 33).
         if (lindex != -1) return DV_E_LINDEX;
-        RECT rc = { (LONG)bounds->left, (LONG)bounds->top, (LONG)bounds->right, (LONG)bounds->bottom };
+        // lprcBounds is in HIMETRIC units (0.01 mm) - the units SetExtent and
+        // GetExtent exchange - while the DC and the control's own drawing are
+        // in device pixels. The rectangle used to be handed on as pixels, so a
+        // container asking for the 560 x 360 pixel control (the default extent
+        // is 14816 x 9525 HIMETRIC) got a 14816 x 9525 pixel picture of which
+        // the DC showed the top-left corner, and a small HIMETRIC rectangle
+        // got the whole picture squeezed into that corner (finding 96).
+        int dx = GetDeviceCaps(hdc, LOGPIXELSX), dy = GetDeviceCaps(hdc, LOGPIXELSY);
+        if (dx <= 0) dx = 96;
+        if (dy <= 0) dy = 96;
+        LONGLONG tw = ((LONGLONG)bounds->right - bounds->left) * dx / 2540;
+        LONGLONG th = ((LONGLONG)bounds->bottom - bounds->top) * dy / 2540;
+        LONGLONG tx = (LONGLONG)bounds->left * dx / 2540;
+        LONGLONG ty = (LONGLONG)bounds->top * dy / 2540;
+        // The largest picture the control draws is kMaxPixels a side (see
+        // pixel_size); a rectangle past that cannot be drawn into a compatible
+        // bitmap anyway, so it is capped rather than refused. The position is
+        // held to the same range so the integer rectangle cannot overflow.
+        if (tw > kMaxPixels) tw = kMaxPixels;
+        if (th > kMaxPixels) th = kMaxPixels;
+        if (tx > kMaxPixels || tx < -kMaxPixels) tx = tx < 0 ? -kMaxPixels : kMaxPixels;
+        if (ty > kMaxPixels || ty < -kMaxPixels) ty = ty < 0 ? -kMaxPixels : kMaxPixels;
+        if (tw <= 0 || th <= 0) return S_OK;   // an empty rectangle draws nothing
+        RECT rc = { (LONG)tx, (LONG)ty, (LONG)(tx + tw), (LONG)(ty + th) };
         RenderToDC(hdc, &rc);
         return S_OK;
     }

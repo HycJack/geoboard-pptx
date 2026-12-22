@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.71.0 — 2026-12-22
+
+- `IViewObject::Draw` took its `lprcBounds` rectangle as device pixels, while
+  the contract gives it in HIMETRIC units (0.01 mm) — the units `SetExtent` and
+  `GetExtent` exchange (finding 96). A container asking for the control at its
+  own reported extent (14816 × 9525 HIMETRIC, about 560 × 360 pixels at 96 dpi)
+  got a 14816 × 9525 pixel picture of which the DC showed the top-left corner,
+  and a small HIMETRIC rectangle got the whole picture in that corner. `Draw`
+  now converts the rectangle with the DC's DPI before drawing, caps it at
+  `kMaxPixels` a side with 64-bit math, and draws nothing for an empty
+  rectangle.
+- `tools\selftest.cpp` 351 → 353 checks: a 400 × 300 DIB drawn with 800 × 600
+  HIMETRIC has pixels inside its ~30 × 22 pixel area and none outside, and
+  drawing at the size `GetExtent` reports fills a 560 × 360 DIB with nothing
+  outside it; the four Draw checks that already existed now ask in HIMETRIC.
+  Against the old DLL the build reported `353 checks, 6 failed`.
+- 353 checks, 0 failed. Smoke all twenty-one checks `True`.
+
 ## 0.70.0 — 2026-12-22
 
 - `IOleObject::Close` ignored its `dwSaveOption` argument and closed the object

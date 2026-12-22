@@ -109,7 +109,11 @@ Found by tracing every call (build with `/DGEOCTL_TRACE`):
 - `IViewObject2` serves `DVASPECT_CONTENT` only: `Draw` refuses another aspect
   (`DV_E_DVASPECT`), a null `hdc`/`bounds` (`E_POINTER`), and an `lindex` other
   than -1 (`DV_E_LINDEX`, finding 79 — there is one picture and no portion
-  list, as for `IDataObject::GetData` in finding 33), `GetExtent`
+  list, as for `IDataObject::GetData` in finding 33). `lprcBounds` is in
+  HIMETRIC units (0.01 mm), the units `SetExtent`/`GetExtent` exchange; `Draw`
+  converts the rectangle to pixels with the DC's DPI before handing it to
+  `RenderToDC` (finding 96), so the picture lands at the size the container
+  asked for. `GetExtent`
   answers the content size for `DVASPECT_CONTENT` and refuses another aspect
   the same way (finding 70), `SetAdvise` keeps
   the aspect and the `advf` flags and refuses another aspect, `GetAdvise`

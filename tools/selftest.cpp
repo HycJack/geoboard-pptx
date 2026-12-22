@@ -34,7 +34,9 @@
 //      DoVerb(OLEIVERB_DISCARDUNDOSTATE) drops the undo history, Draw refuses
 //      a null hdc/bounds; and Ctrl+arrows pan the view
 //      (TranslateAccelerator, a tenth of the view, a fifth with Shift, undone
-//      with one Undo).
+//      with one Undo). Draw's lprcBounds is given in HIMETRIC units (the units
+//      GetExtent reports, finding 96) and the picture lands at that size on
+//      the DC and nowhere else.
 //
 // Build (x64, from a Developer Command Prompt or with vcvars64.bat called):
 //   cl /nologo /EHsc /Fe:selftest.exe tools\selftest.cpp ole32.lib oleaut32.lib gdi32.lib user32.lib
@@ -221,6 +223,23 @@ static BYTE *emf_bits(IDataObject *data, const FORMATETC *fe, UINT *size) {
     return buf;
 }
 
+// IViewObject::Draw takes lprcBounds in HIMETRIC units (0.01 mm), the same
+// units SetExtent/GetExtent exchange, not the device pixels of the DC. This is
+// the rectangle that asks for a w x h pixel picture on a DC of this DPI
+// (finding 96).
+static RECTL himetric_bounds(HDC dc, int w, int h) {
+    int dx = dc ? GetDeviceCaps(dc, LOGPIXELSX) : 0;
+    int dy = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 0;
+    if (dx <= 0) dx = 96;
+    if (dy <= 0) dy = 96;
+    RECTL r;
+    r.left = 0;
+    r.top = 0;
+    r.right = (LONG)((LONGLONG)w * 2540 / dx);
+    r.bottom = (LONG)((LONGLONG)h * 2540 / dy);
+    return r;
+}
+
 // How many pixels of one colour the control's own picture holds, rendered
 // through IViewObject::Draw into a DIB of the given size. The grid is the only
 // thing drawn in its own colour (RGB(229,232,238)), so a check can see whether
@@ -241,7 +260,7 @@ static int drawn_pixels(IViewObject *vo, int w, int h, COLORREF col) {
     int count = 0;
     if (bmp && bits) {
         HGDIOBJ old = SelectObject(mem, bmp);
-        RECTL r = { 0, 0, w, h };
+        RECTL r = himetric_bounds(mem, w, h);
         if (SUCCEEDED(vo->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, mem, &r, NULL, NULL, 0))) {
             DWORD want = ((DWORD)GetRValue(col) << 16) | ((DWORD)GetGValue(col) << 8) |
                          (DWORD)GetBValue(col);
@@ -279,7 +298,7 @@ static int drawn_nonwhite(IViewObject *vo, int w, int h, LONG index, HRESULT *hr
         HGDIOBJ old = SelectObject(mem, bmp);
         RECT all = { 0, 0, w, h };
         FillRect(mem, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
-        RECTL r = { 0, 0, w, h };
+        RECTL r = himetric_bounds(mem, w, h);
         hr = vo->Draw(DVASPECT_CONTENT, index, NULL, NULL, NULL, mem, &r, NULL, NULL, 0);
         if (SUCCEEDED(hr)) {
             const DWORD *px = (const DWORD *)bits;
@@ -293,6 +312,57 @@ static int drawn_nonwhite(IViewObject *vo, int w, int h, LONG index, HRESULT *hr
     if (screen) ReleaseDC(NULL, screen);
     if (hrOut) *hrOut = hr;
     return count;   // 0 when the request was refused and nothing was drawn
+}
+
+// Draw the picture into a white w x h DIB with lprcBounds given in HIMETRIC
+// units, and count the non-white pixels inside and outside the rectangle those
+// units name in pixels at the DC's DPI (finding 96). *outHr gets Draw's result.
+static int drawn_outside_bounds(IViewObject *vo, int w, int h, LONG himW, LONG himH, int *insideOut,
+                                HRESULT *outHr) {
+    HDC screen = GetDC(NULL);
+    HDC mem = screen ? CreateCompatibleDC(screen) : NULL;
+    BITMAPINFO bi;
+    ZeroMemory(&bi, sizeof bi);
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = mem ? CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    int inside = 0, outside = 0;
+    HRESULT hr = E_FAIL;
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        RECT all = { 0, 0, w, h };
+        FillRect(mem, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        RECTL r = { 0, 0, himW, himH };
+        hr = vo->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, mem, &r, NULL, NULL, 0);
+        if (SUCCEEDED(hr)) {
+            // Where the bounds land in pixels: the conversion the contract's
+            // HIMETRIC units ask for, worked out here from the DC's DPI.
+            int dx = GetDeviceCaps(mem, LOGPIXELSX), dy = GetDeviceCaps(mem, LOGPIXELSY);
+            if (dx <= 0) dx = 96;
+            if (dy <= 0) dy = 96;
+            int pw = (int)(((LONGLONG)himW * dx + 1270) / 2540);
+            int ph = (int)(((LONGLONG)himH * dy + 1270) / 2540);
+            const DWORD *px = (const DWORD *)bits;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if ((px[y * w + x] & 0xFFFFFF) != 0xFFFFFF) {
+                        if (x < pw && y < ph) ++inside;
+                        else ++outside;
+                    }
+        }
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    if (mem) DeleteDC(mem);
+    if (screen) ReleaseDC(NULL, screen);
+    if (insideOut) *insideOut = inside;
+    if (outHr) *outHr = hr;
+    return outside;
 }
 // A scratch IStorage backed by memory, so the persistence checks need no file.
 static IStorage *scratch_storage() {
@@ -2375,6 +2445,18 @@ int main(void) {
                     check(dhr == S_OK && ok > 0,
                           "lindex -1 still draws the picture (finding 79)");
                 }
+                {
+                    // Finding 96: lprcBounds is in HIMETRIC units (0.01 mm),
+                    // not device pixels. 800 x 600 HIMETRIC is about 30 x 22
+                    // pixels at 96 dpi: the picture belongs in that corner and
+                    // the rest of the 400 x 300 DIB stays white. Read as
+                    // pixels, the rectangle was filled with the picture.
+                    int inside = 0;
+                    HRESULT bhr = E_FAIL;
+                    int out = drawn_outside_bounds(vo2, 400, 300, 800, 600, &inside, &bhr);
+                    check(bhr == S_OK && inside > 0 && out == 0,
+                          "Draw fits the picture into the HIMETRIC rectangle lprcBounds names and leaves the rest of the DC white (finding 96)");
+                }
                 ReleaseDC(NULL, dc);
                 vo2->Release();
             }
@@ -2786,15 +2868,33 @@ int main(void) {
             HDC mem = CreateCompatibleDC(screen);
             HBITMAP bmp = CreateCompatibleBitmap(screen, 560, 360);
             HGDIOBJ oldb = SelectObject(mem, bmp);
-            RECTL br = { 0, 0, 560, 360 };
+            // Finding 96: the rectangle is HIMETRIC, so the 560 x 360 pixels
+            // are asked for in HIMETRIC units; the picture fills that many
+            // pixels of the DC again. The view is centred on B (1.2, 1.0),
+            // which therefore sits at the middle of the 560x360 picture: its
+            // point dot must be there instead of a blank canvas.
+            RECTL br = himetric_bounds(mem, 560, 360);
             drew = vo->Draw(DVASPECT_CONTENT, -1, NULL, NULL, NULL, mem, &br, NULL, NULL, 0) == S_OK;
-            // The view is centred on B (1.2, 1.0), which therefore sits at the
-            // middle of the 560x360 picture: its point dot must be there
-            // instead of a blank canvas.
             COLORREF c = GetPixel(mem, 280, 180);
             drew = drew && c == RGB(37, 99, 235);
             SelectObject(mem, oldb);
             DeleteObject(bmp);
+            // The rectangle that asks for the picture at the size the control
+            // itself reports through GetExtent: drawing at that HIMETRIC size
+            // has to fill the picture and stay inside it (finding 96). Read as
+            // pixels, the extent's 14816 x 9525 would have been a bitmap of
+            // that many pixels - nothing drawn at all.
+            {
+                SIZEL ext = { 0, 0 };
+                HRESULT ehr = vo->GetExtent(DVASPECT_CONTENT, -1, NULL, &ext);
+                int inside = 0;
+                HRESULT dhr2 = E_FAIL;
+                int out2 = ehr == S_OK && ext.cx > 0 && ext.cy > 0
+                               ? drawn_outside_bounds(vo, 560, 360, ext.cx, ext.cy, &inside, &dhr2)
+                               : -1;
+                check(ehr == S_OK && dhr2 == S_OK && inside > 0 && out2 == 0,
+                      "Draw at the HIMETRIC size GetExtent reports paints the picture at that size and no further (finding 96)");
+            }
             DeleteDC(mem);
             ReleaseDC(NULL, screen);
             // IViewObject2::GetExtent: the content size for the aspect the

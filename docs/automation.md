@@ -238,7 +238,12 @@ fires at once and `ADVF_ONLYONCE` ends the advice after the first change.
 `OnMnemonic` answers `S_FALSE`; `DoVerb(OLEIVERB_DISCARDUNDOSTATE)` drops the
 undo history; `Draw` refuses a null `hdc` or `bounds` with `E_POINTER`,
 another aspect with `DV_E_DVASPECT` and an `lindex` other than -1 with
-`DV_E_LINDEX` (finding 79, drawing nothing into a white DIB); `Ctrl`+arrows pan the view through
+`DV_E_LINDEX` (finding 79, drawing nothing into a white DIB), takes its
+`lprcBounds` rectangle in HIMETRIC units and fits the picture into the
+rectangle those units name at the DC's DPI (finding 96 — an 800 × 600 HIMETRIC
+rectangle on a 400 × 300 DIB paints inside its ~30 × 22 pixels and leaves the
+rest white, and drawing at the size `GetExtent` reports fills a 560 × 360 DIB
+with nothing outside it); `Ctrl`+arrows pan the view through
 `TranslateAccelerator` (a tenth of it, a fifth with Shift, one undo step).
 A coordinate write is refused with `E_INVALIDARG` for `NaN` and for a
 magnitude above 1e6 (which would overflow the radius); through `IDispatch`
@@ -261,7 +266,7 @@ middle-button pan during a left drag ends the drag, and a left press during a
 middle-button pan ends the pan. `IClassFactory::CreateInstance` is checked for the aggregation rules (finding 90): an outer unknown with an interface other than `IID_IUnknown` answers `E_NOINTERFACE`, an outer unknown with `IID_IUnknown` creates the control, and the property page class answers `CLASS_E_NOAGGREGATION`. A Zoom put during a drag is checked too: it ends the drag (finding 67). Re-advising the held view sink and ADVF_PRIMEFIRST with ADVF_ONLYONCE are checked too (finding 66). The property page is checked too: ISpecifyPropertyPages names a page class that creates an IPropertyPage through the registry, the page shows the control's values, Apply writes an edited field and refuses fields it cannot keep (finding 65), SetObjects refuses an object that is not a GeoBoard (finding 73), and IDispatch refuses calls with the wrong argument count (finding 74), refuses a riid other than IID_NULL with DISP_E_UNKNOWNINTERFACE (finding 84), and Apply writes only edited fields, so an OK without changes keeps a value shown rounded (finding 68), SetObjects takes several objects and Apply writes an edited field into all of them (finding 83), and the two read-only labels show the radius and E (or `none` when the line misses the circle) as the control has them (0.53.0). A fake `IPropertyPageSite` is checked too: the page tells the site nothing while it loads its fields, `PROPPAGESTATUS_DIRTY` when a field is edited, and `PROPPAGESTATUS_CLEAN` after a successful Apply (finding 92) and after SetObjects reloads the fields of a page that was dirty (finding 93); a Deactivate and Activate round trip keeps an unapplied edit, stays dirty and tells the site nothing new, and the Apply after the switch writes it and reports CLEAN (finding 94). `IOleObject::Close` is checked for its save option too (finding 95): `OLECLOSE_SAVEIFDIRTY` on a dirty object calls `IOleClientSite::SaveObject` once before the site goes, `OLECLOSE_NOSAVE` calls it not at all, a clean object is not asked, and a refused `SaveObject` on `OLECLOSE_PROMPTSAVE` returns the failure with the object still in place active and its client site held. A key pressed during a drag (zoom, nudge,
 pan, grid) ends it too (finding 64). `DllCanUnloadNow` is checked too: a held
 class factory keeps the DLL loaded until it is released (finding 63). It
-prints one line per check (351 checks) and exits non-zero if any failed. It
+prints one line per check (353 checks) and exits non-zero if any failed. It
 flushes after each line, so a check that hangs leaves its own name as the
 last output and the line before it as the place it stopped.
 
